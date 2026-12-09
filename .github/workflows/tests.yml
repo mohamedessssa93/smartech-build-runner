@@ -23,6 +23,7 @@ jobs:
       - run: flutter pub get
       - name: analyze (الملفات المتغيرة)
         run: |
+          set -o pipefail
           flutter analyze --no-fatal-infos --no-fatal-warnings \
             lib/data/tahdir_dynamic.dart lib/data/tahdir_sources.dart \
             test/tahdir_dyn_assemble_partial_test.dart 2>&1 | tee /tmp/an.txt
