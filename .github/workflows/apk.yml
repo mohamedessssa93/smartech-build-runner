@@ -42,6 +42,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: split tahdir lesson files (ملف لكل درس)
+        run: python3 tools/split_tahdir_lessons.py
       - run: flutter pub get
       - run: flutter build apk --release --target-platform android-arm64 --no-shrink --build-name=${{ inputs.build_name }} --build-number=${{ inputs.build_number }}
       - name: Report hash + signature

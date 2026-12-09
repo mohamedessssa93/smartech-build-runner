@@ -28,6 +28,8 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.47.8'
+      - name: split tahdir lesson files (ملف لكل درس)
+        run: python3 tools/split_tahdir_lessons.py
       - run: flutter pub get
       - name: Build web
         run: |
