@@ -26,7 +26,7 @@ jobs:
           set -o pipefail
           flutter analyze --no-fatal-infos --no-fatal-warnings \
             lib/data/tahdir_dynamic.dart lib/data/tahdir_sources.dart \
-            lib/data/cloud_sync.dart lib/data/firebase_backend.dart lib/services/role_guard.dart lib/services/users_role_audit.dart lib/screens/accounts_admin.dart lib/data/tahdir_exam_items.dart lib/widgets/read_stat_badge.dart lib/screens/tahdir_output.dart lib/screens/tahdir_lesson.dart lib/state.dart lib/screens/login.dart lib/main.dart \
+            lib/data/cloud_sync.dart lib/data/firebase_backend.dart lib/screens/community.dart lib/services/role_guard.dart lib/services/users_role_audit.dart lib/screens/accounts_admin.dart lib/data/tahdir_exam_items.dart lib/widgets/read_stat_badge.dart lib/screens/tahdir_output.dart lib/screens/tahdir_lesson.dart lib/state.dart lib/screens/login.dart lib/main.dart \
             test/tahdir_dyn_assemble_partial_test.dart 2>&1 | tee /tmp/an.txt
           echo "--- errors: $(grep -cE '^\s+error •' /tmp/an.txt || true)"
       - name: unit tests
@@ -45,5 +45,6 @@ jobs:
             test/tahdir_exam_type_mapping_test.dart test/tahdir_objectives_record_test.dart \
             test/live_watch_refcount_test.dart test/registration_watch_test.dart \
             test/login_public_version_gate_test.dart test/cloud_sync_poll_intervals_test.dart \
+            test/push_decision_test.dart \
             2>&1 | tee /tmp/t.txt
           tail -5 /tmp/t.txt
