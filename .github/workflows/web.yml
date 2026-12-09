@@ -1,0 +1,82 @@
+name: web (build + deploy)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'branch in mohamedessssa93/smartech-apk-build'
+        default: rel1431
+        required: true
+      project:
+        description: 'target Pages project'
+        default: smartech-academy-test
+        required: true
+      dry_run:
+        description: 'true = فحص وطباعة DRY RUN بس بدون رفع'
+        default: 'true'
+        required: true
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.8'
+      - run: flutter pub get
+      - name: Build web
+        run: |
+          set -o pipefail
+          flutter build web --release --no-web-resources-cdn 2>&1 | tee /tmp/web.log
+          test -f build/web/index.html || { echo "::error::no build/web/index.html"; exit 1; }
+      - name: firebase local + bundle name + sw manifest
+        run: |
+          sed -i 's#https://www.gstatic.com/firebasejs/#/vendor/firebase/#g' build/web/main.dart.js
+          if grep -q 'gstatic.com/firebasejs' build/web/main.dart.js; then
+            echo "::error::firebase SDK still points at gstatic"; exit 1
+          fi
+          H=$(md5sum build/web/main.dart.js | cut -c1-16)
+          BUNDLE=main.$H.dart.js
+          mv build/web/main.dart.js "build/web/$BUNDLE"
+          sed -i "s|main\.dart\.js|$BUNDLE|g" build/web/index.html build/web/flutter_bootstrap.js
+          test -f "build/web/$BUNDLE" || { echo "::error::bundle missing"; exit 1; }
+          python3 tools/gen_sw_manifest.py build/web
+          test -f build/web/sw-manifest.json || { echo "::error::sw-manifest missing"; exit 1; }
+          echo "BUNDLE=$BUNDLE" >> $GITHUB_ENV
+      - name: version.json
+        run: python3 tools/deploy/gen_version_json.py build/web && cat build/web/version.json
+      - name: deploy guard self-test
+        run: python3 tools/deploy/test_deploy_guard.py
+      - name: live main.dart.js + overlay labs
+        run: |
+          curl -fsS "https://${{ inputs.project }}.pages.dev/main.dart.js?cb=$(date +%s)" -o /tmp/live-main.dart.js
+          ls -l /tmp/live-main.dart.js
+          python3 tools/deploy/prepare_site.py --build build/web --out /tmp/site --main-dart-js /tmp/live-main.dart.js
+          rm -rf build/web
+      - name: guard ضد الموقع الحي
+        run: python3 tools/deploy/deploy_guard.py --staging /tmp/site --project ${{ inputs.project }}
+      - name: DRY RUN summary
+        run: |
+          FILES=$(find /tmp/site -type f | wc -l)
+          SIZE=$(du -sh /tmp/site | cut -f1)
+          MAXF=$(find /tmp/site -type f -printf '%s %p\n' | sort -rn | head -1)
+          TAH=$(find /tmp/site -path '*tahdir_questions/*.json' | wc -l)
+          echo "==================================================="
+          echo "DRY RUN | project=${{ inputs.project }} | ref=${{ inputs.ref }} | files=$FILES | size=$SIZE"
+          echo "DRY RUN | bundle=$BUNDLE | version=$(python3 -c "import json;print(json.load(open('/tmp/site/version.json'))['version']+'+'+json.load(open('/tmp/site/version.json'))['build_number'])")"
+          echo "DRY RUN | tahdir_question_files=$TAH | biggest=$MAXF"
+          echo "DRY RUN | tahdir index sha256=$(sha256sum /tmp/site/assets/assets/tahdir_questions/index.json | cut -c1-16)"
+          echo "DRY RUN | physics_short_probe=$(grep -c "'short'" /tmp/site/$BUNDLE || true)"
+          echo "==================================================="
+      - name: deploy
+        if: ${{ inputs.dry_run != 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@3 pages deploy /tmp/site --project-name ${{ inputs.project }} --branch main --commit-dirty=true
