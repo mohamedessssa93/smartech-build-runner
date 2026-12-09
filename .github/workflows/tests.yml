@@ -41,5 +41,6 @@ jobs:
             test/tahdir_blocks_for_format_test.dart \
             test/bank_tree_test.dart test/bank_index_test.dart test/exam_pick_draw_test.dart \
             test/role_fail_closed_test.dart test/exam_physics_short_bank_test.dart \
+            test/no_live_firebase_in_tests_test.dart \
             2>&1 | tee /tmp/t.txt
           tail -5 /tmp/t.txt
