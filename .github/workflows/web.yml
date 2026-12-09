@@ -54,19 +54,14 @@ jobs:
         run: python3 tools/deploy/test_deploy_guard.py
       - name: live main.dart.js + overlay labs
         run: |
-          if curl -fsS "https://${{ inputs.project }}.pages.dev/main.dart.js?cb=$(date +%s)" -o /tmp/live-main.dart.js; then
-            echo "main.dart.js من ${{ inputs.project }}"
-          else
-            echo "main.dart.js مش متاح على ${{ inputs.project }} — بناخده من الموقع الأساسي"
-            curl -fsS "https://smartech-academy.pages.dev/main.dart.js?cb=$(date +%s)" -o /tmp/live-main.dart.js
-          fi
+          curl -fsS "https://smartech-academy.pages.dev/main.dart.js?cb=$(date +%s)" -o /tmp/live-main.dart.js
           ls -l /tmp/live-main.dart.js
           python3 tools/deploy/prepare_site.py --build build/web --out /tmp/site --main-dart-js /tmp/live-main.dart.js
           rm -rf build/web
       - name: guard (labs حي مقابل المجلد + بصمة التار)
         run: |
-          python3 tools/deploy/deploy_guard.py --staging /tmp/site --project ${{ inputs.project }} \
-            --paths tools/deploy/static_paths_build.txt
+          # المرجع الحي دايمًا الموقع الأساسي (smartech-academy) — نسخة test فيها مسارات بترجع 500
+          python3 tools/deploy/deploy_guard.py --staging /tmp/site --project smartech-academy
           test "$(stat -c%s /tmp/site/main.dart.js)" = "$(stat -c%s /tmp/live-main.dart.js)" \
             || { echo "::error::main.dart.js في المجلد مختلف عن الحي"; exit 1; }
           echo "main.dart.js مطابق للمصدر" 
