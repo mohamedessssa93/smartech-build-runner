@@ -33,6 +33,7 @@ jobs:
           set -o pipefail
           flutter test \
             test/tahdir_dyn_assemble_partial_test.dart \
+            test/exam_short_type_test.dart \
             test/tahdir_book_text_questions_test.dart \
             test/tahdir_book_text_mode_test.dart \
             test/tahdir_book_text_body_test.dart \
