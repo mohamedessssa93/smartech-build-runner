@@ -1,0 +1,41 @@
+name: tests
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'branch in mohamedessssa93/smartech-apk-build'
+        default: rel1431
+        required: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.8'
+      - run: flutter pub get
+      - name: analyze (الملفات المتغيرة)
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings \
+            lib/data/tahdir_dynamic.dart lib/data/tahdir_sources.dart \
+            test/tahdir_dyn_assemble_partial_test.dart 2>&1 | tee /tmp/an.txt
+          echo "--- errors: $(grep -cE '^\s+error •' /tmp/an.txt || true)"
+      - name: unit tests
+        run: |
+          set -o pipefail
+          flutter test \
+            test/tahdir_dyn_assemble_partial_test.dart \
+            test/tahdir_book_text_questions_test.dart \
+            test/tahdir_book_text_mode_test.dart \
+            test/tahdir_book_text_body_test.dart \
+            test/tahdir_blocks_for_format_test.dart \
+            test/bank_tree_test.dart test/bank_index_test.dart test/exam_pick_draw_test.dart \
+            2>&1 | tee /tmp/t.txt
+          tail -5 /tmp/t.txt
