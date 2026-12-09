@@ -26,7 +26,7 @@ jobs:
           set -o pipefail
           flutter analyze --no-fatal-infos --no-fatal-warnings \
             lib/data/tahdir_dynamic.dart lib/data/tahdir_sources.dart \
-            lib/services/role_guard.dart lib/services/users_role_audit.dart lib/screens/accounts_admin.dart lib/state.dart lib/screens/login.dart lib/main.dart \
+            lib/services/role_guard.dart lib/services/users_role_audit.dart lib/screens/accounts_admin.dart lib/data/tahdir_exam_items.dart lib/widgets/read_stat_badge.dart lib/state.dart lib/screens/login.dart lib/main.dart \
             test/tahdir_dyn_assemble_partial_test.dart 2>&1 | tee /tmp/an.txt
           echo "--- errors: $(grep -cE '^\s+error •' /tmp/an.txt || true)"
       - name: unit tests
@@ -42,5 +42,6 @@ jobs:
             test/bank_tree_test.dart test/bank_index_test.dart test/exam_pick_draw_test.dart \
             test/role_fail_closed_test.dart test/exam_physics_short_bank_test.dart \
             test/no_live_firebase_in_tests_test.dart test/users_role_audit_test.dart \
+            test/tahdir_exam_type_mapping_test.dart \
             2>&1 | tee /tmp/t.txt
           tail -5 /tmp/t.txt
