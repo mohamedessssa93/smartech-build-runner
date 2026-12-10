@@ -33,7 +33,7 @@ jobs:
             lib/widgets/bank_asset_tree.dart \
             lib/services/platform_search.dart lib/services/platform_grounding.dart \
             lib/services/platform_passages.dart \
-            lib/screens/platform_assistant.dart lib/screens/platform_bot.dart \
+            lib/screens/platform_assistant.dart lib/screens/platform_bot.dart lib/screens/home.dart \
             test/platform_search_test.dart test/platform_passages_test.dart \
             test/platform_assistant_widget_test.dart \
             test/tf_type_alias_test.dart \
