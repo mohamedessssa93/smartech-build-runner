@@ -55,6 +55,7 @@ jobs:
             test/bank_tree_test.dart test/bank_index_test.dart test/exam_pick_draw_test.dart \
             test/role_fail_closed_test.dart test/exam_physics_short_bank_test.dart \
             test/no_live_firebase_in_tests_test.dart test/users_role_audit_test.dart \
+            test/update_check_test.dart \
             test/tahdir_exam_type_mapping_test.dart test/tahdir_objectives_record_test.dart \
             test/live_watch_refcount_test.dart test/registration_watch_test.dart \
             test/login_public_version_gate_test.dart test/cloud_sync_poll_intervals_test.dart \
