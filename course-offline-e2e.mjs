@@ -1,14 +1,18 @@
 // SmarTech — إثبات تنزيل الكورس كامل أوفلاين (Playwright / GitHub Actions)
 //
-// بيعمل إيه بالترتيب:
-//   ١. يفتح صفحة الكورس، يستنى الـService Worker يتفعّل، ويعمل reload (عشان الصفحة تبقى متحكَّم فيها).
-//   ٢. يستنى لحد ما محرك الكاش يخلّص تنزيل الكورس كله (بيقرا حالته من الرسائل بتاعة الـSW).
-//   ٣. يقرا من Cache API: عدد الملفات + الحجم الحقيقي بالبايت لكل كاش.
-//   ٤. يقفل الشبكة (context.setOffline(true)) ويعمل reload لدرس من الكورس.
-//   ٥. يتأكد إن الدرس ظهر من الكاش (مش شاشة «مفيش إنترنت») وياخد سكرين شوت قبل وبعد.
+// السيناريو بالترتيب (كل مرحلة بتتسجل في report.json):
+//   أ) أول زيارة: متصفح جديد تمامًا (كاش وSW فاضيين) يفتح درس مباشرة — من غير صفحة كورس ومن غير reload.
+//      المطلوب: التنزيل يبدأ لوحده خلال FIRST_START_SECONDS.
+//   ب) التنزيل يكمل لحد done (أو MAX_MINUTES).
+//   ج) قياس فعلي من Cache API: عدد الملفات والحجم بالبايت لكل كاش.
+//   د) قطع الشبكة (context.setOffline(true)):
+//      - إعادة فتح الدرس: المحتوى يظهر، ومش شاشة «مفيش إنترنت».
+//      - تشغيل ملف صوت فعلي من الكورس: الصوت بيتقدم (currentTime > 0) من غير نت.
+//      - فتح صفحة امتحان: الأسئلة بتظهر (الامتحانات صفحة HTML مستقلة وفيها أسئلتها جواها).
+//   هـ) ٣ سكرين شوت + report.json، والـjob بيفشل لو أي شرط من الشروط مش متحقق.
 //
 // التشغيل: node course-offline-e2e.mjs   (أو من الـworkflow بـworkflow_dispatch)
-// المتغيرات (env): BASE_URL, COURSE_KEY, COURSE_PAGE, LESSON_PATH, LESSON_JSON, MAX_MINUTES, OUT_DIR
+// المتغيرات (env): BASE_URL, COURSE_KEY, LESSON_PATH, LESSON_JSON, EXAM_PATH, MAX_MINUTES, FIRST_START_SECONDS, OUT_DIR
 
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
@@ -16,11 +20,12 @@ import path from 'node:path';
 
 const BASE_URL = process.env.BASE_URL || 'https://smartech-academy-test.pages.dev';
 const COURSE_KEY = process.env.COURSE_KEY || 'python';
-const COURSE_PAGE = process.env.COURSE_PAGE || '/labs/python-course/';
 // لازم يكون درس مفتوح للطالب (أول درس في الكورس). الدروس المقفولة بتظهر شاشة قفل مش المحتوى.
 const LESSON_PATH = process.env.LESSON_PATH || '/labs/lesson-python-why/';
 const LESSON_JSON = process.env.LESSON_JSON || (LESSON_PATH.replace(/\/$/, '') + '/lesson.json');
+const EXAM_PATH = process.env.EXAM_PATH || '/labs/lesson-python-exam-l1/';
 const MAX_MINUTES = Number(process.env.MAX_MINUTES || 20);
+const FIRST_START_SECONDS = Number(process.env.FIRST_START_SECONDS || 90);
 const OUT_DIR = process.env.OUT_DIR || 'artifacts';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,7 +67,10 @@ async function cacheReport(page) {
 
 async function main() {
   await fs.mkdir(OUT_DIR, { recursive: true });
-  const browser = await chromium.launch({ args: ['--no-sandbox'] });
+  const browser = await chromium.launch({
+    args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
+  });
+  // متصفح جديد = جهاز جديد: مفيش كاش، مفيش Service Worker، مفيش localStorage.
   const context = await browser.newContext({ viewport: { width: 900, height: 1300 } });
   const page = await context.newPage();
   const consoleErrors = [];
@@ -70,26 +78,40 @@ async function main() {
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
   const report = { base_url: BASE_URL, course: COURSE_KEY, steps: [] };
-  const step = (name, data) => { report.steps.push({ step: name, at: new Date().toISOString(), ...data }); console.log(name, JSON.stringify(data)); };
+  const step = (name, data) => {
+    report.steps.push({ step: name, at: new Date().toISOString(), ...data });
+    console.log(name, JSON.stringify(data));
+  };
 
   try {
-    // ١) أول فتح + تفعيل المحرك
-    await page.goto(BASE_URL + COURSE_PAGE, { waitUntil: 'load', timeout: 60000 });
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true)).catch(() => false);
-    step('open-course', { url: page.url() });
+    // ---------- أ) أول زيارة: درس مباشرة على جهاز جديد ----------
+    const t0 = Date.now();
+    await page.goto(BASE_URL + LESSON_PATH, { waitUntil: 'load', timeout: 60000 });
+    step('first-visit-open-lesson', { url: page.url() });
 
-    // reload عشان الصفحة تبقى متحكَّم فيها بالـSW
-    await page.goto(BASE_URL + COURSE_PAGE, { waitUntil: 'load', timeout: 60000 });
-    const controlled = await page.evaluate(() => !!navigator.serviceWorker.controller);
-    step('sw-controls-page', { controlled });
-    await page.screenshot({ path: path.join(OUT_DIR, '01-course-page.png'), fullPage: true });
+    let started = false;
+    let firstStatus = null;
+    while ((Date.now() - t0) / 1000 < FIRST_START_SECONDS) {
+      await sleep(5000);
+      const st = await swStatus(page);
+      const c = st.courses ? st.courses[COURSE_KEY] : null;
+      if (c && (c.lessons > 0 || (c.audioTotal || 0) > 0)) {
+        started = true;
+        firstStatus = c;
+        break;
+      }
+    }
+    step('first-visit-download-started', {
+      started,
+      seconds: Math.round((Date.now() - t0) / 1000),
+      status: firstStatus,
+      controller: await page.evaluate(() => !!navigator.serviceWorker.controller),
+    });
+    await page.screenshot({ path: path.join(OUT_DIR, '01-first-visit-lesson.png'), fullPage: true });
 
-    // ٢) استنى التنزيل يخلص
-    const before = await swStatus(page);
-    step('status-at-start', { course: before.courses ? before.courses[COURSE_KEY] : before });
-
+    // ---------- ب) التنزيل يكمل ----------
     const deadline = Date.now() + MAX_MINUTES * 60000;
-    let last = null;
+    let last = firstStatus;
     let done = false;
     while (Date.now() < deadline) {
       await sleep(10000);
@@ -104,22 +126,20 @@ async function main() {
     }
     step('download-finished', { done, course: last });
 
-    // ٣) قياس فعلي من Cache API
+    // ---------- ج) قياس من Cache API ----------
     const measured = await cacheReport(page);
     step('cache-measured', measured);
-    await page.screenshot({ path: path.join(OUT_DIR, '02-after-download.png'), fullPage: true });
 
-    // ٤) قفل الشبكة وفتح درس
+    // ---------- د) قطع الشبكة ----------
     await context.setOffline(true);
     step('offline-on', {});
-    let offlineOk = false;
-    let lessonText = '';
+
+    // د1) إعادة فتح الدرس
+    let lessonOk = false;
     let jsonBytes = 0;
-    let flutter = false;
     try {
       await page.goto(BASE_URL + LESSON_PATH, { waitUntil: 'load', timeout: 60000 });
       await sleep(2500);
-      // الموقع Flutter web: النص ممكن ميبانش في DOM، فبناخد أكتر من دليل
       const dom = await page.evaluate(async (jsonUrl) => {
         const text = (document.body.innerText || '').trim();
         const flutterEl = !!document.querySelector('flt-glass-pane, flutter-view, flt-scene-host, canvas');
@@ -133,38 +153,92 @@ async function main() {
         } catch (_) {}
         return { text, flutterEl, jsonLen, jsonOk, title: document.title };
       }, LESSON_JSON);
-      lessonText = dom.text;
       jsonBytes = dom.jsonLen;
-      flutter = dom.flutterEl;
-      const isOfflineScreen = /مفيش إنترنت/.test(lessonText) || /مفيش إنترنت/.test(dom.title);
-      offlineOk = !isOfflineScreen && (lessonText.length > 300 || (dom.flutterEl && dom.jsonOk) || jsonBytes > 500);
-      step('lesson-offline', {
-        opened: true,
-        chars: lessonText.length,
+      const isOfflineScreen = /مفيش إنترنت/.test(dom.text) || /مفيش إنترنت/.test(dom.title);
+      lessonOk = !isOfflineScreen && (dom.text.length > 300 || (dom.flutterEl && dom.jsonOk) || jsonBytes > 500);
+      step('offline-lesson', {
+        ok: lessonOk,
+        chars: dom.text.length,
         title: dom.title,
         isOfflineScreen,
         flutter_canvas: dom.flutterEl,
         lesson_json_bytes: jsonBytes,
         lesson_json_ok: dom.jsonOk,
-        sample: lessonText.slice(0, 160),
+        sample: dom.text.slice(0, 160),
       });
     } catch (e) {
-      step('lesson-offline', { opened: false, error: String(e).slice(0, 200) });
+      step('offline-lesson', { ok: false, error: String(e).slice(0, 200) });
     }
-    await page.screenshot({ path: path.join(OUT_DIR, '03-lesson-offline.png'), fullPage: true });
+    await page.screenshot({ path: path.join(OUT_DIR, '02-offline-lesson.png'), fullPage: true });
+
+    // د2) تشغيل صوت فعلي من الكاش
+    let audioResult = { ok: false };
+    try {
+      audioResult = await page.evaluate(async (jsonUrl) => {
+        // أول ملف صوت في الدرس من lesson.json المتخزن
+        let segId = null;
+        try {
+          const r = await fetch(jsonUrl, { cache: 'default' });
+          const j = await r.json();
+          const segs = j.segments || [];
+          const first = segs.find((s) => s && s.id);
+          if (first) segId = first.id;
+        } catch (_) {}
+        if (!segId) return { ok: false, error: 'no-segments-in-cached-lesson-json' };
+        const src = jsonUrl.replace(/lesson\.json$/, '') + 'audio/' + segId + '.mp3';
+        const a = new Audio();
+        a.preload = 'auto';
+        a.src = src;
+        const played = await new Promise((res) => {
+          let settled = false;
+          const done = (v) => { if (!settled) { settled = true; res(v); } };
+          a.addEventListener('error', () => done({ ok: false, error: 'audio-error', code: a.error && a.error.code }));
+          a.addEventListener('timeupdate', () => { if (a.currentTime > 0.2) done({ ok: true, currentTime: a.currentTime }); });
+          setTimeout(() => done({ ok: false, error: 'timeout', currentTime: a.currentTime }), 15000);
+          a.play().catch((e) => done({ ok: false, error: 'play-rejected: ' + e.message }));
+        });
+        try { a.pause(); } catch (_) {}
+        return Object.assign({ src, duration: a.duration || null }, played);
+      }, LESSON_JSON);
+    } catch (e) {
+      audioResult = { ok: false, error: String(e).slice(0, 200) };
+    }
+    step('offline-audio-play', audioResult);
+
+    // د3) صفحة امتحان أوفلاين
+    let examOk = false;
+    let examInfo = {};
+    try {
+      await page.goto(BASE_URL + EXAM_PATH, { waitUntil: 'load', timeout: 60000 });
+      await sleep(2500);
+      examInfo = await page.evaluate(() => {
+        const text = (document.body.innerText || '').trim();
+        const tasks = document.querySelectorAll('#tasks .t').length;
+        const isOfflineScreen = /مفيش إنترنت/.test(text) || /مفيش إنترنت/.test(document.title);
+        return { tasks, isOfflineScreen, chars: text.length, sample: text.slice(0, 160), title: document.title };
+      });
+      examOk = !examInfo.isOfflineScreen && examInfo.tasks > 0;
+    } catch (e) {
+      examInfo = { error: String(e).slice(0, 200) };
+    }
+    step('offline-exam', Object.assign({ ok: examOk }, examInfo));
+    await page.screenshot({ path: path.join(OUT_DIR, '03-offline-exam.png'), fullPage: true });
 
     report.result = {
       course: COURSE_KEY,
+      first_visit_started: started,
       download_done: done,
       cache_files: measured.files,
       cache_mb: measured.bytesMB,
       per_cache: measured.caches,
-      offline_lesson_opened: offlineOk,
-      offline_lesson_json_bytes: jsonBytes,
-      offline_flutter_canvas: flutter,
+      offline_lesson_ok: lessonOk,
+      offline_audio_ok: !!audioResult.ok,
+      offline_audio_detail: audioResult,
+      offline_exam_ok: examOk,
+      offline_exam_detail: examInfo,
       console_errors: consoleErrors.slice(0, 10),
     };
-    report.pass = done && offlineOk;
+    report.pass = started && done && lessonOk && !!audioResult.ok && examOk;
   } catch (e) {
     report.error = String(e).slice(0, 500);
     report.pass = false;

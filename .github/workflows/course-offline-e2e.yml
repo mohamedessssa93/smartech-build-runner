@@ -22,6 +22,10 @@ on:
         description: 'مسار درس للاختبار أوفلاين'
         default: '/labs/lesson-python-why/'
         required: true
+      exam_path:
+        description: 'مسار صفحة امتحان للاختبار أوفلاين'
+        default: '/labs/lesson-python-exam-l1/'
+        required: true
       max_minutes:
         description: 'أقصى وقت لانتظار التنزيل (دقائق)'
         default: '20'
@@ -50,6 +54,7 @@ jobs:
           COURSE_KEY: ${{ inputs.course_key }}
           COURSE_PAGE: ${{ inputs.course_page }}
           LESSON_PATH: ${{ inputs.lesson_path }}
+          EXAM_PATH: ${{ inputs.exam_path }}
           MAX_MINUTES: ${{ inputs.max_minutes }}
           OUT_DIR: artifacts
         run: node course-offline-e2e.mjs
