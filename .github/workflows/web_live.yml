@@ -31,6 +31,11 @@ jobs:
           set -o pipefail
           flutter build web --release --no-web-resources-cdn 2>&1 | tee /tmp/web.log
           test -f build/web/index.html
+      - name: overlay site files (labs + sw.js)
+        run: |
+          cp -r assets/site_overlay/. build/web/
+          test -f build/web/sw.js
+          ls build/web/labs | head -20
       - name: firebase local + bundle name + sw manifest
         run: |
           sed -i 's#https://www.gstatic.com/firebasejs/#/vendor/firebase/#g' build/web/main.dart.js
