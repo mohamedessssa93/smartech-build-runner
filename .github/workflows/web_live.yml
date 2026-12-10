@@ -121,6 +121,20 @@ jobs:
                   shutil.copyfile(src,dst); n+=1
           print('overlaid',n,'files from build/web')
           PY
+      - name: prune stale lesson packs
+        run: |
+          python3 - <<'PY'
+          import os
+          removed=0
+          for d in ('tahdir_questions','tahdir_sources'):
+              live=f'/tmp/site/assets/assets/{d}/lessons'
+              if not os.path.isdir(live): continue
+              keep=f'build/web/assets/assets/{d}/lessons'
+              for f in os.listdir(live):
+                  if not os.path.exists(os.path.join(keep,f)):
+                      os.remove(os.path.join(live,f)); removed+=1
+          print('pruned stale pack files:',removed)
+          PY
       - name: guard
         run: |
           python3 - <<'PY'
