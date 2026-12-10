@@ -61,6 +61,27 @@ async function cacheReport(page) {
       out.bytes += bytes;
     }
     out.bytesMB = Math.round(out.bytes / 1048576);
+    // تدقيق المحتوى: HTML على مسار ملف، وأي رد خاص بالحساب/خارجي
+    const extRe = /\.(json|js|mjs|css|mp3|m4a|ogg|wav|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|txt|xml|csv|pdf|zip)$/i;
+    const acctRe = /(firestore|identitytoolkit|securetoken|googleapis|firebaseio|\/stt|authorization|token)/i;
+    const audit = { htmlOnFilePath: [], accountOrExternal: [], headerFlags: [] };
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        let u; try { u = new URL(req.url); } catch (_) { continue; }
+        const res = await cache.match(req);
+        const ct = res ? (res.headers.get('content-type') || '').toLowerCase() : '';
+        if (ct.indexOf('html') >= 0 && extRe.test(u.pathname)) audit.htmlOnFilePath.push(name + ' ' + u.pathname);
+        if (u.origin !== location.origin || acctRe.test(u.href)) audit.accountOrExternal.push(name + ' ' + u.origin + u.pathname);
+        if (res && (res.headers.get('set-cookie') || res.headers.get('authorization'))) audit.headerFlags.push(name + ' ' + u.pathname);
+        if (req.headers && (req.headers.get('authorization'))) audit.headerFlags.push(name + ' REQ-AUTH ' + u.pathname);
+      }
+    }
+    out.audit = { htmlOnFilePath: audit.htmlOnFilePath.length, htmlOnFilePathList: audit.htmlOnFilePath.slice(0, 20),
+      accountOrExternal: audit.accountOrExternal.length, accountOrExternalList: audit.accountOrExternal.slice(0, 20),
+      headerFlags: audit.headerFlags.length, headerFlagsList: audit.headerFlags.slice(0, 20) };
+    // أسماء مفاتيح التخزين المحلي فقط (من غير قيم)
+    out.storageKeys = { local: Object.keys(localStorage).slice(0, 40), session: Object.keys(sessionStorage).slice(0, 40) };
     return out;
   });
 }
@@ -221,7 +242,15 @@ async function main() {
     } catch (e) {
       examInfo = { error: String(e).slice(0, 200) };
     }
-    step('offline-exam', Object.assign({ ok: examOk }, examInfo));
+    // حالة القفل: الصفحة بتتحمل من الكاش بس لو الـveil ظاهر الطالب مش قادر يستخدمها
+    let gate = {};
+    try {
+      gate = await page.evaluate(() => {
+        const v = document.getElementById('pygate-veil');
+        return { veilPresent: !!v, veilVisible: !!(v && v.offsetParent !== null || (v && getComputedStyle(v).display !== 'none')), veilText: v ? (v.innerText || '').slice(0, 120) : '' };
+      });
+    } catch (_) {}
+    step('offline-exam', Object.assign({ ok: examOk, gate }, examInfo));
     await page.screenshot({ path: path.join(OUT_DIR, '03-offline-exam.png'), fullPage: true });
 
     report.result = {
@@ -234,11 +263,15 @@ async function main() {
       offline_lesson_ok: lessonOk,
       offline_audio_ok: !!audioResult.ok,
       offline_audio_detail: audioResult,
-      offline_exam_ok: examOk,
+      offline_exam_page_loads: examOk,
+      offline_exam_gate: gate,
+      offline_exam_usable: gate && gate.veilVisible ? 'NOT PROVEN: lock veil visible; unlocking needs a real student account progress (gate.js reads Firestore progress per uid). NOT RUN.' : 'veil not visible (verify manually)',
+      cache_audit: measured.audit,
+      storage_key_names: measured.storageKeys,
       offline_exam_detail: examInfo,
       console_errors: consoleErrors.slice(0, 10),
     };
-    report.pass = started && done && lessonOk && !!audioResult.ok && examOk;
+    report.pass = started && done && lessonOk && !!audioResult.ok && examOk && measured.audit.htmlOnFilePath === 0 && measured.audit.headerFlags === 0;
   } catch (e) {
     report.error = String(e).slice(0, 500);
     report.pass = false;
