@@ -20,7 +20,7 @@ on:
         required: true
       lesson_path:
         description: 'مسار درس للاختبار أوفلاين'
-        default: '/labs/lesson-python-print/'
+        default: '/labs/lesson-python-why/'
         required: true
       max_minutes:
         description: 'أقصى وقت لانتظار التنزيل (دقائق)'

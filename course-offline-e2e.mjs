@@ -17,7 +17,8 @@ import path from 'node:path';
 const BASE_URL = process.env.BASE_URL || 'https://smartech-academy-test.pages.dev';
 const COURSE_KEY = process.env.COURSE_KEY || 'python';
 const COURSE_PAGE = process.env.COURSE_PAGE || '/labs/python-course/';
-const LESSON_PATH = process.env.LESSON_PATH || '/labs/lesson-python-print/';
+// لازم يكون درس مفتوح للطالب (أول درس في الكورس). الدروس المقفولة بتظهر شاشة قفل مش المحتوى.
+const LESSON_PATH = process.env.LESSON_PATH || '/labs/lesson-python-why/';
 const LESSON_JSON = process.env.LESSON_JSON || (LESSON_PATH.replace(/\/$/, '') + '/lesson.json');
 const MAX_MINUTES = Number(process.env.MAX_MINUTES || 20);
 const OUT_DIR = process.env.OUT_DIR || 'artifacts';
