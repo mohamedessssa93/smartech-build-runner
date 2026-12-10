@@ -36,10 +36,12 @@ jobs:
             lib/screens/platform_assistant.dart lib/screens/platform_bot.dart lib/screens/home.dart \
             lib/services/exam_book_questions_pool.dart lib/screens/exam_setup.dart \
             lib/services/bank_question_origin.dart lib/screens/question_editor.dart lib/widgets/lesson_pick_dialog.dart \
+            lib/services/teacher_question_tree.dart \
             test/platform_search_test.dart test/platform_passages_test.dart \
             test/platform_assistant_widget_test.dart \
             test/exam_book_questions_pool_test.dart \
             test/bank_question_origin_test.dart \
+            test/teacher_question_tree_test.dart \
             test/tf_type_alias_test.dart \
             test/tahdir_dyn_assemble_partial_test.dart 2>&1 | tee /tmp/an.txt
           echo "--- errors: $(grep -cE '^\s+error •' /tmp/an.txt || true)"
@@ -54,6 +56,7 @@ jobs:
             test/platform_assistant_widget_test.dart \
             test/exam_book_questions_pool_test.dart \
             test/bank_question_origin_test.dart \
+            test/teacher_question_tree_test.dart \
             test/tahdir_book_text_questions_test.dart \
             test/tahdir_book_text_mode_test.dart \
             test/tahdir_book_text_body_test.dart \
