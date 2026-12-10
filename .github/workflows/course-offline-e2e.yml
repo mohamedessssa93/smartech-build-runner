@@ -1,0 +1,63 @@
+name: Course offline E2E (manual only)
+
+# مستقل تمامًا: مبيشتغلش لوحده ولا بيمس أي workflow تاني.
+# بيتشغّل يدوي من تبويب Actions → Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'الموقع المطلوب اختباره'
+        default: 'https://smartech-academy-test.pages.dev'
+        required: true
+      course_key:
+        description: 'اسم الكورس في محرك الكاش'
+        default: 'python'
+        required: true
+      course_page:
+        description: 'مسار صفحة الكورس'
+        default: '/labs/python-course/'
+        required: true
+      lesson_path:
+        description: 'مسار درس للاختبار أوفلاين'
+        default: '/labs/lesson-python-print/'
+        required: true
+      max_minutes:
+        description: 'أقصى وقت لانتظار التنزيل (دقائق)'
+        default: '20'
+        required: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright (chromium only)
+        run: |
+          npm init -y >/dev/null 2>&1
+          npm i -D playwright@1.48.0
+          npx playwright install --with-deps chromium
+
+      - name: Run course offline E2E
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          COURSE_KEY: ${{ inputs.course_key }}
+          COURSE_PAGE: ${{ inputs.course_page }}
+          LESSON_PATH: ${{ inputs.lesson_path }}
+          MAX_MINUTES: ${{ inputs.max_minutes }}
+          OUT_DIR: artifacts
+        run: node course-offline-e2e.mjs
+
+      - name: Upload report + screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: course-offline-e2e
+          path: artifacts/
+          retention-days: 14
