@@ -13,12 +13,32 @@ on:
 jobs:
   patch:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: patch one file on the live Pages project
+      - name: mirror live site + verify every md5
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          MODE: ${{ inputs.mode }}
-          BRANCH: ${{ inputs.branch }}
-        run: python3 p2/patch_gate.py
+        run: python3 p2/mirror.py
+      - name: replace one file (nothing else changes)
+        run: |
+          set -e
+          T=/tmp/site/labs/ds-ai-course/gate.js
+          echo "before: $(md5sum $T)"
+          cp p2/gate_fixed.js $T
+          echo "after:  $(md5sum $T)"
+          find /tmp/site -type f | wc -l
+      - name: dry run line
+        run: |
+          echo "DRY RUN | project=smartech-academy-2 | mode=${{ inputs.mode }} | branch=${{ inputs.branch }} | files=$(find /tmp/site -type f | wc -l) | changed=1 | new=$(md5sum p2/gate_fixed.js | cut -d' ' -f1)"
+      - name: deploy (preview or production)
+        if: ${{ inputs.mode != 'dry' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -e
+          if [ "${{ inputs.mode }}" = "production" ]; then B=main; else B="${{ inputs.branch }}"; fi
+          echo "deploying to branch $B"
+          npx --yes wrangler@3 pages deploy /tmp/site --project-name smartech-academy-2 --branch "$B" --commit-dirty=true
