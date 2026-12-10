@@ -1,0 +1,186 @@
+name: P2 local isolated test (no deploy)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        default: rel1431
+jobs:
+  p2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: actions/checkout@v4
+        with:
+          path: runner
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.8'
+      - run: flutter pub get
+      - name: test A - NO lesson packs (as P2 would be)
+        run: |
+          mkdir -p test/p2tmp && cp runner/p2test/pack_fallback_test.dart test/p2tmp/
+          OUT=/tmp/qa_nopacks.json flutter test test/p2tmp/pack_fallback_test.dart 2>&1 | tail -15
+      - name: build web (no packs)
+        run: |
+          flutter build web --release --no-web-resources-cdn 2>&1 | tail -5
+          test -f build/web/index.html
+          ls build/web/assets/assets/tahdir_questions | head -3
+          echo "packs in build: $(find build/web -path '*tahdir*/lessons/*' | wc -l)"
+      - name: test B - WITH lesson packs (as PROD)
+        run: |
+          python3 tools/split_tahdir_lessons.py >/dev/null
+          python3 - <<'PY'
+          import re
+          s=open('pubspec.yaml').read()
+          s=s.replace('    - assets/tahdir_questions/\n','    - assets/tahdir_questions/\n    - assets/tahdir_questions/lessons/\n',1)
+          s=s.replace('    - assets/tahdir_sources/\n','    - assets/tahdir_sources/\n    - assets/tahdir_sources/lessons/\n',1)
+          open('pubspec.yaml','w').write(s)
+          PY
+          grep -n 'lessons/' pubspec.yaml
+          flutter pub get >/dev/null
+          OUT=/tmp/qa_packs.json flutter test test/p2tmp/pack_fallback_test.dart 2>&1 | tail -15
+          python3 - <<'PY'
+          import json
+          a=json.load(open('/tmp/qa_nopacks.json')); b=json.load(open('/tmp/qa_packs.json'))
+          keys=set(a)|set(b); diff=[k for k in keys if a.get(k)!=b.get(k)]
+          err=[k for k in a if a[k]=='ERR']
+          print('PACKS-vs-NOPACKS keys',len(keys),'differing',len(diff),'errors(nopacks)',len(err))
+          print('diff sample',diff[:10]); print('err sample',err[:10])
+          q=[k for k in a if k.startswith('Q|') and a[k]!='ERR']
+          print('lessons with >0 questions (no packs):',sum(1 for k in q if a[k][0]>0),'of',len(q))
+          json.dump({'keys':len(keys),'diff':diff,'err':err},open('/tmp/pack_compare.json','w'))
+          PY
+      - name: shell fixes on build
+        run: |
+          sed -i 's#https://www.gstatic.com/firebasejs/#/vendor/firebase/#g' build/web/main.dart.js
+          grep -q 'gstatic.com/firebasejs' build/web/main.dart.js && { echo firebase still gstatic; exit 1; } || true
+          H=$(md5sum build/web/main.dart.js | cut -c1-16); B=main.$H.dart.js
+          mv build/web/main.dart.js build/web/$B
+          sed -i "s|main\.dart\.js|$B|g" build/web/index.html build/web/flutter_bootstrap.js
+          echo "BUNDLE=$B" >> $GITHUB_ENV
+          cp assets/site_overlay/sw.js build/web/sw.js
+          ls build/web/vendor 2>&1 | head -3 || true
+      - name: download live P2 files (snapshot BEFORE)
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,concurrent.futures,urllib.parse,sys,hashlib
+          tok=os.environ['CF_TOKEN']; acct=os.environ['CF_ACCT']
+          def api(u): return json.loads(urllib.request.urlopen(urllib.request.Request(u,headers={'Authorization':'Bearer '+tok}),timeout=120).read())
+          base=f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/smartech-academy-2'
+          d=api(base+'/deployments?per_page=1')['result'][0]
+          files=api(f'{base}/deployments/{d["id"]}')['result']['files']
+          print('P2 live deployment',d['short_id'],'files',len(files))
+          before={}
+          def one(p):
+              for _ in range(4):
+                  try:
+                      r=urllib.request.Request('https://smartech-academy-2.pages.dev'+urllib.parse.quote(p),headers={'User-Agent':'Mozilla/5.0'})
+                      with urllib.request.urlopen(r,timeout=90) as resp:
+                          b=resp.read()
+                          if resp.status!=200: raise RuntimeError(resp.status)
+                      out='/tmp/site'+p; os.makedirs(os.path.dirname(out),exist_ok=True); open(out,'wb').write(b)
+                      return p,hashlib.sha256(b).hexdigest(),None
+                  except Exception as e: err=str(e)
+              return p,None,err
+          errs=[]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+              for p,h,e in ex.map(one,list(files)):
+                  if e: errs.append((p,e))
+                  else: before[p]=h
+          print('downloaded',len(before),'errors',len(errs),errs[:5])
+          json.dump(before,open('/tmp/p2_before.json','w'))
+          if errs: sys.exit(1)
+          PY
+      - name: assemble staging (P2 + app shell only) and compare
+        run: |
+          python3 - <<'PY'
+          import os,json,shutil,hashlib
+          CONTENT=('labs/','data/','quran/','claude/','audio-items/','app-download/','media/',
+                   'assets/assets/tahdir_questions/','assets/assets/tahdir_sources/','assets/assets/exam_bank/',
+                   'assets/assets/islamiat/','assets/assets/labs/','assets/assets/game_curricula/',
+                   'assets/assets/ready_exams/','assets/assets/demo/')
+          before=json.load(open('/tmp/p2_before.json'))
+          sha=lambda p: hashlib.sha256(open(p,'rb').read()).hexdigest()
+          skipped=[];replaced=[];added=[];same=[]
+          for dp,_,fns in os.walk('build/web'):
+              for fn in fns:
+                  src=os.path.join(dp,fn); rel=os.path.relpath(src,'build/web')
+                  if rel.startswith(CONTENT):
+                      key='/'+rel
+                      skipped.append((rel, key in before and before[key]!=sha(src)))
+                      continue
+                  dst='/tmp/site/'+rel; key='/'+rel
+                  if key in before:
+                      if before[key]==sha(src): same.append(rel); continue
+                      replaced.append(rel)
+                  else: added.append(rel)
+                  os.makedirs(os.path.dirname(dst),exist_ok=True); shutil.copyfile(src,dst)
+          # assets referenced by new AssetManifest but missing in staging
+          am=json.load(open('build/web/assets/AssetManifest.json'))
+          miss=[k for k in am if not os.path.exists('/tmp/site/assets/'+k)]
+          print('AssetManifest keys',len(am),'missing in staging',len(miss),miss[:15])
+          addm=[]
+          for k in miss:
+              s='build/web/assets/'+k
+              if os.path.exists(s):
+                  os.makedirs(os.path.dirname('/tmp/site/assets/'+k),exist_ok=True); shutil.copyfile(s,'/tmp/site/assets/'+k); addm.append(k)
+          print('missing assets copied from build (additions only):',len(addm))
+          print('shell: unchanged',len(same),'replaced',len(replaced),'added',len(added))
+          print('content files in build NOT overlaid (P2 kept):',len(skipped),' of which differ from P2:',sum(1 for _,d in skipped if d))
+          import collections
+          c=collections.Counter(r.split('/')[0]+('/'+r.split('/')[1] if r.startswith('assets/') else '') for r in replaced); print('replaced by top dir',dict(c))
+          print('replaced (non canvaskit/main):',[r for r in replaced if not r.startswith(('canvaskit/',)) and not r.startswith('main.')][:60])
+          print('added by top dir',dict(collections.Counter(r.split('/')[0] for r in added)))
+          json.dump({'replaced':replaced,'added':added,'missing_manifest_assets':miss,'skipped_differ':[r for r,d in skipped if d]},open('/tmp/compare_shell.json','w'))
+          PY
+          python3 tools/gen_sw_manifest.py /tmp/site
+          python3 tools/deploy/gen_version_json.py /tmp/site && cat /tmp/site/version.json
+          python3 - <<'PY'
+          import os,json,hashlib
+          before=json.load(open('/tmp/p2_before.json'))
+          CONTENT=('/labs/','/data/','/quran/','/claude/','/audio-items/','/app-download/','/media/','/assets/assets/tahdir_','/assets/assets/exam_bank/','/assets/assets/islamiat/','/assets/assets/labs/','/assets/assets/game_curricula/','/assets/assets/ready_exams/','/assets/assets/demo/')
+          after={}
+          for dp,_,fns in os.walk('/tmp/site'):
+              for fn in fns:
+                  p=os.path.join(dp,fn); after['/'+os.path.relpath(p,'/tmp/site')]=hashlib.sha256(open(p,'rb').read()).hexdigest()
+          removed=[p for p in before if p not in after]
+          changed=[p for p in before if p in after and before[p]!=after[p]]
+          addd=[p for p in after if p not in before]
+          cc=[p for p in changed if p.startswith(CONTENT)]
+          print('AFTER vs BEFORE: before',len(before),'after',len(after),'removed',len(removed),'changed',len(changed),'added',len(addd))
+          print('CONTENT files changed:',len(cc),cc[:10]); print('removed:',removed[:10])
+          print('FILE LIMIT ok:',len(after)<20000)
+          open('/tmp/p2_pages.json','w').write(json.dumps(sorted({'/'+'/'.join(p.split('/')[1:3])+'/' for p in before if p.startswith('/labs/') and p.endswith('/index.html') and p.count('/')==4})[:14]+['/labs/','/quran/hafs/','/data/islamiat/'] ))
+          json.dump({'removed':removed,'changed':changed,'added':addd,'content_changed':cc},open('/tmp/compare_after.json','w'))
+          if removed or cc: raise SystemExit('FAIL: removed or content changed')
+          PY
+          cat /tmp/p2_pages.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: serve staging locally + browser probe (external network blocked, no login)
+        run: |
+          cd runner && npm init -y >/dev/null && npm i playwright@1.47.2 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          nohup python3 p2test/server.py /tmp/site 8099 >/tmp/srv.log 2>&1 &
+          sleep 2
+          node p2test/probe.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p2-local-test
+          path: |
+            runner/shots/
+            /tmp/compare_shell.json
+            /tmp/compare_after.json
+            /tmp/pack_compare.json
+            /tmp/qa_nopacks.json
+            /tmp/qa_packs.json
