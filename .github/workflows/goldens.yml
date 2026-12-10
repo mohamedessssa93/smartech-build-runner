@@ -1,0 +1,30 @@
+name: instruction goldens
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        default: rel1431
+jobs:
+  goldens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.8'
+      - run: flutter pub get
+      - name: generate goldens
+        run: flutter test --update-goldens test/book_instructions_golden_test.dart 2>&1 | tail -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: instruction-goldens
+          path: |
+            test/goldens/
+            **/*.log
