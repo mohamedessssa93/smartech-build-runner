@@ -1,0 +1,27 @@
+name: offline proof
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        default: 'https://smartech-academy-test.pages.dev'
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: install playwright
+        run: |
+          npm init -y >/dev/null
+          npm i playwright@1.47.2
+          npx playwright install --with-deps chromium
+      - name: offline proof
+        run: node scripts/offline_proof.mjs "${{ inputs.base }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-proof
+          path: shots/
