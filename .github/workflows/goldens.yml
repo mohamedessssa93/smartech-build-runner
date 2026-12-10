@@ -24,7 +24,7 @@ jobs:
       - name: generate goldens
         run: |
           set -o pipefail
-          flutter test --update-goldens test/book_instructions_golden_test.dart 2>&1 | tail -60
+          flutter test --update-goldens test/book_instructions_golden_test.dart test/tahdir_table_block_shots_test.dart 2>&1 | tail -60
       - uses: actions/upload-artifact@v4
         if: always()
         with:
