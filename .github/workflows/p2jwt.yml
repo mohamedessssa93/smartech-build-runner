@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: capture wrangler upload request shape
+      - name: capture wrangler upload request shape (unique file)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -17,10 +17,8 @@ jobs:
           set -e
           mkdir -p /tmp/one/labs/ds-ai-course
           cp p2/gate_fixed.js /tmp/one/labs/ds-ai-course/gate.js
-          npx --yes wrangler@3 pages deploy /tmp/one --project-name smartech-academy-2 --branch probe-jwt3 --commit-dirty=true > /tmp/w.log 2>&1 || true
-          echo "===== upload-token call ====="
-          grep -n -A4 "upload-token" /tmp/w.log | head -40
-          echo "===== assets/upload call ====="
-          grep -n -A8 "assets/upload" /tmp/w.log | head -60
-          echo "===== deployment call ====="
-          grep -n -A6 "POST https://api.cloudflare.com/client/v4/accounts/.*/pages/projects/.*/deployments" /tmp/w.log | head -30
+          echo "/* probe $(date +%s%N) */" >> /tmp/one/labs/ds-ai-course/gate.js
+          md5sum /tmp/one/labs/ds-ai-course/gate.js
+          npx --yes wrangler@3 pages deploy /tmp/one --project-name smartech-academy-2 --branch probe-jwt4 --commit-dirty=true > /tmp/w.log 2>&1 || true
+          echo "===== assets/upload block ====="
+          awk '/assets\/upload/{f=1} f{print; c++} c>14{exit}' /tmp/w.log
