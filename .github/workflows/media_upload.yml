@@ -1,0 +1,102 @@
+name: Media upload (smartech-media, no PROD changes)
+on:
+  workflow_dispatch:
+    inputs:
+      kinds:
+        description: 'امتدادات تترفع (mp3 أو mp4 أو mp3,mp4)'
+        default: 'mp3'
+      execute:
+        description: 'true = ارفع فعلاً، أي حاجة تانية = جرد بس'
+        default: 'false'
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: inventory + download media from PROD
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KINDS: ${{ inputs.kinds }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse, hashlib, concurrent.futures
+          tok = os.environ['CF_TOKEN']; acct = os.environ['CF_ACCT']
+          kinds = tuple('.' + k.strip().lower() for k in os.environ['KINDS'].split(',') if k.strip())
+          def api(u):
+              return json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={'Authorization': 'Bearer ' + tok}), timeout=120).read())
+          base = f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/smartech-academy'
+          dep = api(base + '/deployments?per_page=1')['result'][0]
+          files = api(f'{base}/deployments/{dep["id"]}')['result']['files']
+          targets = [f for f in files if f.lower().endswith(kinds)]
+          print('PROD deployment', dep['short_id'], 'files', len(files), '| targets', len(targets))
+          os.makedirs('/tmp/media', exist_ok=True)
+          errs = []
+          total = [0]
+          def one(p):
+              out = '/tmp/media' + p
+              os.makedirs(os.path.dirname(out), exist_ok=True)
+              for _ in range(4):
+                  try:
+                      r = urllib.request.Request('https://smartech-academy.pages.dev' + urllib.parse.quote(p), headers={'User-Agent': 'Mozilla/5.0'})
+                      with urllib.request.urlopen(r, timeout=90) as resp:
+                          b = resp.read()
+                          if resp.status != 200:
+                              raise RuntimeError(resp.status)
+                      open(out, 'wb').write(b)
+                      total[0] += len(b)
+                      return None
+                  except Exception as e:
+                      err = str(e)
+              return (p, err)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
+              for res in ex.map(one, targets):
+                  if res: errs.append(res)
+          print('downloaded', len(targets) - len(errs), 'errors', len(errs), errs[:5])
+          print('bytes', total[0], '=', round(total[0] / 1048576, 1), 'MB')
+          if errs: raise SystemExit('download errors')
+          PY
+      - name: _headers (CORS + ranges)
+        run: |
+          cat > /tmp/media/_headers <<'EOF'
+          /*
+            Access-Control-Allow-Origin: *
+            Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+            Access-Control-Allow-Headers: Range, Content-Type
+            Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, ETag
+            Accept-Ranges: bytes
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+          ls -l /tmp/media/_headers; du -sh /tmp/media; find /tmp/media -type f | wc -l
+      - name: upload to smartech-media (only when execute=true)
+        if: ${{ inputs.execute == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm i -g wrangler@3 >/dev/null 2>&1
+          wrangler pages deploy /tmp/media --project-name smartech-media --branch main --commit-dirty=true 2>&1 | tail -20
+      - name: verify samples + CORS + Range
+        if: ${{ inputs.execute == 'true' }}
+        run: |
+          sleep 15
+          python3 - <<'PY'
+          import os, random, urllib.request, json
+          files = []
+          for dp, _, fns in os.walk('/tmp/media'):
+              for fn in fns:
+                  p = '/' + os.path.relpath(os.path.join(dp, fn), '/tmp/media')
+                  if p.endswith(('.mp3', '.mp4')): files.append(p)
+          random.seed(7)
+          samples = random.sample(files, min(5, len(files)))
+          for p in samples:
+              a = urllib.request.urlopen('https://smartech-academy.pages.dev' + p)
+              b = urllib.request.urlopen('https://smartech-media.pages.dev' + p)
+              da, db = a.read(), b.read()
+              print(p, '| PROD', len(da), a.headers.get('content-type'), '| MEDIA', len(db), b.headers.get('content-type'),
+                    '| same-bytes', da == db, '| CORS', b.headers.get('access-control-allow-origin'))
+          p = samples[0]
+          req = urllib.request.Request('https://smartech-media.pages.dev' + p, headers={'Range': 'bytes=0-1023'})
+          with urllib.request.urlopen(req) as r:
+              print('RANGE', p, '->', r.status, r.headers.get('content-range'), len(r.read()))
+          PY
