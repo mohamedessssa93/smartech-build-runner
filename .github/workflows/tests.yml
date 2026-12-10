@@ -33,7 +33,9 @@ jobs:
             lib/widgets/bank_asset_tree.dart \
             lib/services/platform_search.dart lib/services/platform_grounding.dart \
             lib/services/platform_passages.dart \
+            lib/screens/platform_assistant.dart lib/screens/platform_bot.dart \
             test/platform_search_test.dart test/platform_passages_test.dart \
+            test/platform_assistant_widget_test.dart \
             test/tf_type_alias_test.dart \
             test/tahdir_dyn_assemble_partial_test.dart 2>&1 | tee /tmp/an.txt
           echo "--- errors: $(grep -cE '^\s+error •' /tmp/an.txt || true)"
@@ -45,6 +47,7 @@ jobs:
             test/exam_short_type_test.dart \
             test/tf_type_alias_test.dart \
             test/platform_search_test.dart test/platform_passages_test.dart \
+            test/platform_assistant_widget_test.dart \
             test/tahdir_book_text_questions_test.dart \
             test/tahdir_book_text_mode_test.dart \
             test/tahdir_book_text_body_test.dart \
