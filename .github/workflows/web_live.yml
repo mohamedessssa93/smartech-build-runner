@@ -144,7 +144,11 @@ jobs:
           for dirpath,_,fnames in os.walk('/tmp/site'):
               for fn in fnames:
                   have.add(os.path.join(dirpath,fn)[len('/tmp/site'):])
-          missing=[p for p in live if p not in have]
+          import re as _re
+packre=_re.compile(r'^/assets/assets/tahdir_(questions|sources)/lessons/')
+missing=[p for p in live if p not in have and not packre.match(p)]
+dropped=[p for p in live if p not in have and packre.match(p)]
+print('stale lesson packs dropped:',len(dropped))
           added=sorted(p for p in have if p not in live)
           bad=[p for p in have if '${' in p or 'icons/icons/icons' in p]
           print('live',len(live),'staged',len(have),'missing',len(missing),'added',len(added))
