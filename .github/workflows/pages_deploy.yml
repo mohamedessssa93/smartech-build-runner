@@ -14,6 +14,9 @@ on:
       overlay_filters:
         description: space separated subpaths (empty = everything under prefix)
         default: ""
+      dry_run:
+        description: "yes = اطبع الأرقام بس من غير نشر · no = انشر فعلا"
+        default: "yes"
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -122,7 +125,28 @@ jobs:
               print('MISSING FILES - aborting',missing[:10]); sys.exit(1)
           open('expected_added.txt','w').write(str(len(added)))
           PY
-      - uses: cloudflare/wrangler-action@v3
+      - name: DRY RUN report
+        run: |
+          python3 - <<'PY'
+          import json,os
+          files=json.load(open('files.json'))
+          have=set()
+          for dirpath,_,fnames in os.walk('site'):
+              for fn in fnames:
+                  have.add(os.path.join(dirpath,fn)[len('site'):])
+          missing=[p for p in files if p not in have]
+          added=sorted(p for p in have if p not in files)
+          print('DRY RUN')
+          print('files_before',len(files))
+          print('files_after',len(have))
+          print('will_remove',len(missing))
+          print('will_add',len(added))
+          print('added_list',added[:50])
+          print('total_bytes',sum(os.path.getsize('site'+p) for p in have))
+          PY
+      - name: deploy (only when dry_run=no)
+        if: ${{ inputs.dry_run == 'no' }}
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
