@@ -63,6 +63,23 @@ for (const c of courses) {
   await p2.close();
   out.pages.push(rec);
 }
+out.examBank = await page.evaluate(async () => {
+  const r = await fetch('/assets/assets/exam_bank/index.json');
+  const t = await r.text(); let idx = null; try { idx = JSON.parse(t); } catch (e) {}
+  const books = idx && idx.books ? Object.keys(idx.books) : [];
+  const sample = [];
+  for (const b of books) {
+    const L = idx.books[b].lessons || {};
+    const codes = Object.keys(L);
+    for (const c of codes.slice(0, 1)) {
+      const rr = await fetch('/assets/assets/exam_bank/' + L[c].file);
+      const tt = await rr.text(); let ok = false, qs = 0;
+      try { const j = JSON.parse(tt); ok = true; qs = Array.isArray(j.questions) ? j.questions.length : (Array.isArray(j) ? j.length : 0); } catch (e) {}
+      sample.push({ book: b, lesson: c, status: rr.status, bytes: tt.length, parses: ok, questions: qs, declared: L[c].count });
+    }
+  }
+  return { indexStatus: r.status, books: books.length, perBook: books.map(b => [b, Object.keys(idx.books[b].lessons || {}).length, idx.books[b].totalQuestions]), sample };
+});
 out.blockedExternalHosts = blocked;
 fs.writeFileSync('shots/probe.json', JSON.stringify(out, null, 2));
 console.log(JSON.stringify({ flutter: out.app.flutter, sw: out.app.sw, packs: out.packs, blocked, pages: out.pages.map(p => [p.path, p.status, p.identicalToLiveP2, p.chars, p.error || (p.pageErrors || []).length]) }, null, 1));
