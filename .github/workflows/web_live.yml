@@ -1,0 +1,124 @@
+name: web live overlay deploy
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        default: rel1431
+      project:
+        default: smartech-academy-test
+      execute:
+        description: 'true = ينشر فعلاً | false = فحص وطباعة بس'
+        default: 'false'
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.8'
+      - name: split tahdir lesson files
+        run: python3 tools/split_tahdir_lessons.py
+      - run: flutter pub get
+      - name: Build web
+        run: |
+          set -o pipefail
+          flutter build web --release --no-web-resources-cdn 2>&1 | tee /tmp/web.log
+          test -f build/web/index.html
+      - name: firebase local + bundle name + sw manifest
+        run: |
+          sed -i 's#https://www.gstatic.com/firebasejs/#/vendor/firebase/#g' build/web/main.dart.js
+          if grep -q 'gstatic.com/firebasejs' build/web/main.dart.js; then echo "::error::firebase still gstatic"; exit 1; fi
+          H=$(md5sum build/web/main.dart.js | cut -c1-16)
+          BUNDLE=main.$H.dart.js
+          mv build/web/main.dart.js "build/web/$BUNDLE"
+          sed -i "s|main\.dart\.js|$BUNDLE|g" build/web/index.html build/web/flutter_bootstrap.js
+          python3 tools/gen_sw_manifest.py build/web
+          test -f build/web/sw-manifest.json
+          echo "BUNDLE=$BUNDLE" >> $GITHUB_ENV
+      - name: version.json
+        run: python3 tools/deploy/gen_version_json.py build/web && cat build/web/version.json
+      - name: download the live production site
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,concurrent.futures,urllib.parse,sys
+          tok=os.environ['CF_TOKEN']; acct=os.environ['CF_ACCT']
+          def api(u):
+              r=urllib.request.Request(u,headers={'Authorization':'Bearer '+tok})
+              return json.loads(urllib.request.urlopen(r,timeout=120).read())
+          base=f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/smartech-academy'
+          d=api(base+'/deployments?per_page=1')['result'][0]
+          files=api(f'{base}/deployments/{d["id"]}')['result']['files']
+          json.dump(files,open('/tmp/live_files.json','w'))
+          print('live deployment',d['short_id'],'files',len(files))
+          def one(p):
+              for _ in range(4):
+                  try:
+                      r=urllib.request.Request('https://smartech-academy.pages.dev'+urllib.parse.quote(p),headers={'User-Agent':'Mozilla/5.0'})
+                      with urllib.request.urlopen(r,timeout=90) as resp:
+                          b=resp.read()
+                          if resp.status!=200: raise RuntimeError('status %s'%resp.status)
+                      out='/tmp/site'+p
+                      os.makedirs(os.path.dirname(out),exist_ok=True)
+                      open(out,'wb').write(b); return None
+                  except Exception as e: err=f'{p} {e}'
+              return err
+          errs=[]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+              for r in ex.map(one,list(files)):
+                  if r: errs.append(r)
+          print('downloaded',len(files)-len(errs),'of',len(files),'errors',len(errs))
+          if errs: print(errs[:10]); sys.exit(1)
+          PY
+      - name: overlay the new build
+        run: |
+          python3 - <<'PY'
+          import os,shutil,json
+          n=0
+          for dirpath,_,fnames in os.walk('build/web'):
+              for fn in fnames:
+                  src=os.path.join(dirpath,fn)
+                  rel=os.path.relpath(src,'build/web')
+                  dst=os.path.join('/tmp/site',rel)
+                  os.makedirs(os.path.dirname(dst),exist_ok=True)
+                  shutil.copyfile(src,dst); n+=1
+          print('overlaid',n,'files from build/web')
+          PY
+      - name: guard
+        run: |
+          python3 - <<'PY'
+          import json,os,sys
+          live=json.load(open('/tmp/live_files.json'))
+          have=set()
+          for dirpath,_,fnames in os.walk('/tmp/site'):
+              for fn in fnames:
+                  have.add(os.path.join(dirpath,fn)[len('/tmp/site'):])
+          missing=[p for p in live if p not in have]
+          added=sorted(p for p in have if p not in live)
+          bad=[p for p in have if '${' in p or 'icons/icons/icons' in p]
+          print('live',len(live),'staged',len(have),'missing',len(missing),'added',len(added))
+          print('added:',added[:20])
+          print('bad paths in staging:',len(bad),bad[:5])
+          livebad=[p for p in live if '${' in p or 'icons/icons/icons' in p]
+          print('bad paths already live:',len(livebad))
+          if missing: print('MISSING - abort'); sys.exit(1)
+          if len(bad)>len(livebad): print('NEW BAD PATHS - abort'); sys.exit(1)
+          json.dump(added,open('/tmp/added.json','w'))
+          PY
+          echo "DRY RUN | project=${{ inputs.project }} | bundle=$BUNDLE | version=$(python3 -c "import json;d=json.load(open('/tmp/site/version.json'));print(d['version']+'+'+d['build_number'])")"
+          echo "DRY RUN | files=$(find /tmp/site -type f | wc -l) | size=$(du -sh /tmp/site | cut -f1)"
+      - name: deploy
+        if: ${{ inputs.execute == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@3 pages deploy /tmp/site --project-name ${{ inputs.project }} --branch main --commit-dirty=true
