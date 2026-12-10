@@ -1,0 +1,29 @@
+name: dart analyze
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        default: rel1431
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+          path: src
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.3'
+          channel: stable
+      - name: pub get
+        working-directory: src
+        run: flutter pub get
+      - name: analyze
+        working-directory: src
+        run: dart analyze 2>&1 | tail -60
+      - name: exam banks self-check
+        working-directory: src
+        run: dart run tools/exam_check.dart assets/exam_banks_web/labs 2>&1 | tail -40
