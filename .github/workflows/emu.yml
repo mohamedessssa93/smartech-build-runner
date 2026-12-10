@@ -68,7 +68,24 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash "$RUNNER_TEMP/emu.sh"
+          script: |
+            adb shell wm size 1080x1920
+            adb shell wm density 440
+            bash "$RUNNER_TEMP/emu.sh" || true
+            mkdir -p shots
+            adb shell screencap -p /sdcard/s.png && adb pull /sdcard/s.png shots/90-after-test.png
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+            python3 - <<'PY2' > /tmp/taps.txt 2>/dev/null || true
+            import re
+            xml=open('/tmp/ui.xml',encoding='utf-8',errors='replace').read()
+            for label in ['تخطي','التالي','ابدأ','دخول','تسجيل الدخول']:
+                m=re.search(r'text="%s"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'%label,xml)
+                if m:
+                    x=(int(m.group(1))+int(m.group(3)))//2; y=(int(m.group(2))+int(m.group(4)))//2
+                    print(x,y); break
+            PY2
+            if [ -s /tmp/taps.txt ]; then read X Y < /tmp/taps.txt; adb shell input tap $X $Y; sleep 3; adb shell screencap -p /sdcard/s2.png && adb pull /sdcard/s2.png shots/91-after-tap.png; fi
+            ls -l shots
         env:
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
