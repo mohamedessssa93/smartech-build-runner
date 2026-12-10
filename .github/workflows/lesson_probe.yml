@@ -1,0 +1,27 @@
+name: lesson probe
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        default: 'https://smartech-academy-test.pages.dev'
+      paths:
+        default: '/labs/marketing-course/lesson-L5-01/'
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          npm init -y >/dev/null
+          npm i playwright@1.47.2
+          npx playwright install --with-deps chromium
+      - run: node scripts/lesson_probe.mjs "${{ inputs.base }}" "${{ inputs.paths }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lesson-probe
+          path: shots/
