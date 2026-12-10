@@ -110,6 +110,7 @@ jobs:
                    'assets/assets/ready_exams/','assets/assets/demo/')
           before=json.load(open('/tmp/p2_before.json'))
           sha=lambda p: hashlib.sha256(open(p,'rb').read()).hexdigest()
+          import collections
           skipped=[];replaced=[];added=[];same=[]
           for dp,_,fns in os.walk('build/web'):
               for fn in fns:
@@ -124,16 +125,8 @@ jobs:
                       replaced.append(rel)
                   else: added.append(rel)
                   os.makedirs(os.path.dirname(dst),exist_ok=True); shutil.copyfile(src,dst)
-          # assets referenced by new AssetManifest but missing in staging
-          am=json.load(open('build/web/assets/AssetManifest.json'))
-          miss=[k for k in am if not os.path.exists('/tmp/site/assets/'+k)]
-          print('AssetManifest keys',len(am),'missing in staging',len(miss),miss[:15])
-          addm=[]
-          for k in miss:
-              s='build/web/assets/'+k
-              if os.path.exists(s):
-                  os.makedirs(os.path.dirname('/tmp/site/assets/'+k),exist_ok=True); shutil.copyfile(s,'/tmp/site/assets/'+k); addm.append(k)
-          print('missing assets copied from build (additions only):',len(addm))
+          miss=[r for r,_ in skipped if ('/'+r) not in before]
+          print('build content files NOT on P2 (not copied, would 404 -> SPA fallback):',len(miss),collections.Counter(m.split('/')[2] if m.startswith('assets/assets/') else m.split('/')[0] for m in miss).most_common(8),miss[:8])
           print('shell: unchanged',len(same),'replaced',len(replaced),'added',len(added))
           print('content files in build NOT overlaid (P2 kept):',len(skipped),' of which differ from P2:',sum(1 for _,d in skipped if d))
           import collections
