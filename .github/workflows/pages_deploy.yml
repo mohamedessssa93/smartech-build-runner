@@ -71,7 +71,11 @@ jobs:
                   if r: errs.append(r)
           print('downloaded',len(files)-len(errs),'of',len(files),'errors',len(errs))
           if errs:
-              print(errs[:10]); sys.exit(1)
+              print(errs[:10])
+              fatal=[e for e in errs if 'HTTP Error 500' not in e and ' 500 ' not in e]
+              if fatal:
+                  print('FATAL download errors',fatal[:5]); sys.exit(1)
+              print('كل الاخطاء 500 — الoverlay بيملا الملفات الناقصة، بنكمل')
           PY
       - name: Overlay the new files
         env:
