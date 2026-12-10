@@ -49,9 +49,7 @@ jobs:
           import json,os,concurrent.futures,urllib.request,urllib.parse,sys
           files=json.load(open('files.json')); pr=open('project.txt').read().strip()
           host=f'https://{pr}.pages.dev'
-          class NR(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*a,**k): return None
-          op=urllib.request.build_opener(NR)
+          op=urllib.request.build_opener()
           def one(p):
               url=host+urllib.parse.quote(p)
               for _ in range(4):
