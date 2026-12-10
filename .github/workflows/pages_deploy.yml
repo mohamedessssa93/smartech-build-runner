@@ -85,6 +85,10 @@ jobs:
           roots=[os.path.join(src,f) for f in filters] if filters else [src]
           n=0
           for root in roots:
+              if os.path.isfile(root):
+                  rel=os.path.relpath(root,src); dst=os.path.join('site',rel)
+                  os.makedirs(os.path.dirname(dst) or '.',exist_ok=True)
+                  shutil.copyfile(root,dst); n+=1; print('overlay',rel); continue
               for dirpath,_,fnames in os.walk(root):
                   for fn in fnames:
                       full=os.path.join(dirpath,fn)
