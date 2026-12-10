@@ -1,0 +1,30 @@
+name: reader batch shots
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        default: rel1431
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.8'
+      - run: flutter pub get
+      - name: render shots
+        run: |
+          set -o pipefail
+          flutter test --update-goldens test/reader_batch_shots_test.dart 2>&1 | tail -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reader-shots
+          path: test/goldens/reader-batch-*.png
