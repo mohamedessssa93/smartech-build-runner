@@ -242,13 +242,19 @@ async function main() {
           el.style.cssText = 'position:fixed;z-index:2147483647;top:0;left:0;right:0;background:#7f1d1d;color:#fff;font:700 13px/1.5 system-ui;padding:6px 10px;direction:ltr;text-align:left';
           document.documentElement.appendChild(el);
         }
-        el.textContent = 'OFFLINE TEST (' + lb + ')  navigator.onLine=' + navigator.onLine
+        const pt = document.getElementById('timer');
+        el.textContent = 'OFFLINE TEST (' + lb + ')  pageTimer=' + (pt ? pt.textContent.trim() : 'n/a') + '  navigator.onLine=' + navigator.onLine
           + '  failedRequests=' + window.__failedReq + '  audio=' + fmt(t) + ' / ' + fmt(d)
           + '  src=' + (a ? (a.currentSrc || '').replace(location.origin, '') : 'none');
-        return { online: navigator.onLine, audioTime: t, duration: d, failedReq: window.__failedReq, label: lb };
+        const ptxt = (document.getElementById('timer') || {}).textContent || '';
+        const m = /(\d+):(\d+)\s*\/\s*(\d+):(\d+)/.exec(ptxt);
+        const pageSec = m ? (+m[1]) * 60 + (+m[2]) : null;
+        return { online: navigator.onLine, audioTime: t, duration: d, pageTimer: ptxt.trim(), pageSec, failedReq: window.__failedReq, label: lb };
       }, label);
+      // نشغّل مشغّل الصفحة نفسه (مش عنصر Audio من السكربت) عشان العدّاد الظاهر للطالب هو اللي يتقدم
+      await page.evaluate(() => { const b = document.getElementById('btnPlay'); if (b) b.click(); });
+      await sleep(1500);
       await page.evaluate((n) => { window.__failedReq = n; }, failedReq);
-      await sleep(1200);
       const s1 = await badge('A');
       await page.screenshot({ path: path.join(OUT_DIR, '02a-offline-audio-t1.png'), fullPage: true });
       await sleep(3500);
@@ -307,7 +313,7 @@ async function main() {
       offline_exam_detail: examInfo,
       console_errors: consoleErrors.slice(0, 10),
     };
-    const snapOk = snapshots.length === 2 && snapshots[1].audioTime > snapshots[0].audioTime + 1 && snapshots.every((x) => x.online === false);
+    const snapOk = snapshots.length === 2 && snapshots.every((x) => x.online === false) && ((snapshots[1].pageSec !== null && snapshots[0].pageSec !== null && snapshots[1].pageSec > snapshots[0].pageSec) || snapshots[1].audioTime > snapshots[0].audioTime + 1);
   report.pass = started && done && lessonOk && !!audioResult.ok && examOk && snapOk && measured.audit.htmlOnFilePath === 0 && measured.audit.headerFlags === 0;
   } catch (e) {
     report.error = String(e).slice(0, 500);
