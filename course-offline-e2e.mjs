@@ -95,6 +95,8 @@ async function main() {
   const context = await browser.newContext({ viewport: { width: 900, height: 1300 } });
   const page = await context.newPage();
   const consoleErrors = [];
+  let failedReq = 0;
+  page.on('requestfailed', () => { failedReq++; });
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
@@ -218,13 +220,46 @@ async function main() {
           setTimeout(() => done({ ok: false, error: 'timeout', currentTime: a.currentTime }), 15000);
           a.play().catch((e) => done({ ok: false, error: 'play-rejected: ' + e.message }));
         });
-        try { a.pause(); } catch (_) {}
+        window.__offlineAudio = a;   // نسيبها شغالة عشان الصورة تورّي العدّاد بيتقدم
         return Object.assign({ src, duration: a.duration || null }, played);
       }, LESSON_JSON);
     } catch (e) {
       audioResult = { ok: false, error: String(e).slice(0, 200) };
     }
     step('offline-audio-play', audioResult);
+
+    // د2ب) لقطتين والشبكة مقطوعة والعدّاد بيتقدم + لافتة تشخيص من السكربت نفسه
+    const snapshots = [];
+    try {
+      const badge = async (label) => page.evaluate((lb) => {
+        const a = window.__offlineAudio;
+        const t = a ? (a.currentTime || 0) : 0;
+        const d = a ? (a.duration || 0) : 0;
+        const fmt = (x) => Math.floor(x / 60) + ':' + String(Math.floor(x % 60)).padStart(2, '0');
+        let el = document.getElementById('__offline_probe');
+        if (!el) {
+          el = document.createElement('div'); el.id = '__offline_probe';
+          el.style.cssText = 'position:fixed;z-index:2147483647;top:0;left:0;right:0;background:#7f1d1d;color:#fff;font:700 13px/1.5 system-ui;padding:6px 10px;direction:ltr;text-align:left';
+          document.documentElement.appendChild(el);
+        }
+        el.textContent = 'OFFLINE TEST (' + lb + ')  navigator.onLine=' + navigator.onLine
+          + '  failedRequests=' + window.__failedReq + '  audio=' + fmt(t) + ' / ' + fmt(d)
+          + '  src=' + (a ? (a.currentSrc || '').replace(location.origin, '') : 'none');
+        return { online: navigator.onLine, audioTime: t, duration: d, failedReq: window.__failedReq, label: lb };
+      }, label);
+      await page.evaluate((n) => { window.__failedReq = n; }, failedReq);
+      await sleep(1200);
+      const s1 = await badge('A');
+      await page.screenshot({ path: path.join(OUT_DIR, '02a-offline-audio-t1.png'), fullPage: true });
+      await sleep(3500);
+      await page.evaluate((n) => { window.__failedReq = n; }, failedReq);
+      const s2 = await badge('B');
+      await page.screenshot({ path: path.join(OUT_DIR, '02b-offline-audio-t2.png'), fullPage: true });
+      snapshots.push(s1, s2);
+      step('offline-audio-snapshots', { snapshots, advancedSeconds: +(s2.audioTime - s1.audioTime).toFixed(2) });
+    } catch (e) {
+      step('offline-audio-snapshots', { error: String(e).slice(0, 200) });
+    }
 
     // د3) صفحة امتحان أوفلاين
     let examOk = false;
@@ -263,6 +298,7 @@ async function main() {
       offline_lesson_ok: lessonOk,
       offline_audio_ok: !!audioResult.ok,
       offline_audio_detail: audioResult,
+      offline_snapshots: snapshots,
       offline_exam_page_loads: examOk,
       offline_exam_gate: gate,
       offline_exam_usable: gate && gate.veilVisible ? 'NOT PROVEN: lock veil visible; unlocking needs a real student account progress (gate.js reads Firestore progress per uid). NOT RUN.' : 'veil not visible (verify manually)',
@@ -271,7 +307,8 @@ async function main() {
       offline_exam_detail: examInfo,
       console_errors: consoleErrors.slice(0, 10),
     };
-    report.pass = started && done && lessonOk && !!audioResult.ok && examOk && measured.audit.htmlOnFilePath === 0 && measured.audit.headerFlags === 0;
+    const snapOk = snapshots.length === 2 && snapshots[1].audioTime > snapshots[0].audioTime + 1 && snapshots.every((x) => x.online === false);
+  report.pass = started && done && lessonOk && !!audioResult.ok && examOk && snapOk && measured.audit.htmlOnFilePath === 0 && measured.audit.headerFlags === 0;
   } catch (e) {
     report.error = String(e).slice(0, 500);
     report.pass = false;
