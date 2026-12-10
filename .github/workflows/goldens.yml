@@ -18,9 +18,13 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.47.8'
+      - name: split tahdir lesson files
+        run: python3 tools/split_tahdir_lessons.py
       - run: flutter pub get
       - name: generate goldens
-        run: flutter test --update-goldens test/book_instructions_golden_test.dart 2>&1 | tail -40
+        run: |
+          set -o pipefail
+          flutter test --update-goldens test/book_instructions_golden_test.dart 2>&1 | tail -60
       - uses: actions/upload-artifact@v4
         if: always()
         with:
