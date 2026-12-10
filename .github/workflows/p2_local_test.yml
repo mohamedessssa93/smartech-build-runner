@@ -185,12 +185,19 @@ jobs:
           for dp,_,fns in os.walk('/tmp/site'):
               for fn in fns:
                   q=os.path.join(dp,fn); after['/'+os.path.relpath(q,'/tmp/site')]=sha(q)
+          CONTENT=('/labs/','/data/','/quran/','/claude/','/audio-items/','/app-download/','/media/',
+                   '/assets/assets/tahdir_','/assets/assets/exam_bank/','/assets/assets/islamiat/','/assets/assets/labs/',
+                   '/assets/assets/game_curricula/','/assets/assets/ready_exams/','/assets/assets/demo/')
           removed=[k for k in before if k not in after]
           changed=[k for k in before if k in after and before[k]!=after[k]]
           oldbanks=[k for k in changed if k.startswith(('/assets/assets/tahdir_','/assets/assets/exam_bank/'))]
-          print('AFTER: removed',len(removed),'changed',len(changed),'existing bank files changed',len(oldbanks),oldbanks[:10])
+          content_changed=[k for k in changed if k.startswith(CONTENT)]
+          shell_changed=[k for k in changed if not k.startswith(CONTENT)]
+          print('AFTER: removed',len(removed),'changed',len(changed),'existing bank files changed',len(oldbanks))
+          print('shell files intentionally replaced by the app-shell step:',len(shell_changed),shell_changed[:15])
+          print('P2 CONTENT files changed:',len(content_changed),content_changed[:10])
           print('added total',len([k for k in after if k not in before]),'files now',len(after))
-          if conflict or removed or changed: raise SystemExit('FAIL: conflict/removed/changed on P2 content')
+          if conflict or removed or content_changed: raise SystemExit('FAIL: conflict/removed/content changed on P2')
           if len(after)>=20000: raise SystemExit('FAIL: file limit')
           PY
       - uses: actions/setup-node@v4
