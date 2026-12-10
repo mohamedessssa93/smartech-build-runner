@@ -41,6 +41,7 @@ jobs:
             test/platform_assistant_widget_test.dart \
             test/exam_book_questions_pool_test.dart \
             test/bank_question_origin_test.dart \
+            lib/services/exam_bank_messages.dart \
             test/teacher_question_tree_test.dart \
             test/tf_type_alias_test.dart \
             test/tahdir_dyn_assemble_partial_test.dart 2>&1 | tee /tmp/an.txt
@@ -56,6 +57,7 @@ jobs:
             test/platform_assistant_widget_test.dart \
             test/exam_book_questions_pool_test.dart \
             test/bank_question_origin_test.dart \
+            test/exam_bank_messages_test.dart \
             test/teacher_question_tree_test.dart \
             test/tahdir_book_text_questions_test.dart \
             test/tahdir_book_text_mode_test.dart \
