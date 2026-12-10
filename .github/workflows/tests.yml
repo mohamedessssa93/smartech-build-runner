@@ -27,6 +27,11 @@ jobs:
           flutter analyze --no-fatal-infos --no-fatal-warnings \
             lib/data/tahdir_dynamic.dart lib/data/tahdir_sources.dart \
             lib/data/cloud_sync.dart lib/data/firebase_backend.dart lib/screens/community.dart lib/services/role_guard.dart lib/services/users_role_audit.dart lib/screens/accounts_admin.dart lib/data/tahdir_exam_items.dart lib/widgets/read_stat_badge.dart lib/screens/tahdir_output.dart lib/screens/tahdir_lesson.dart lib/state.dart lib/screens/login.dart lib/main.dart \
+            lib/data/question_types.dart lib/services/exam_pick_draw.dart \
+            lib/services/exam_bank_select.dart lib/services/curricula_prep.dart \
+            lib/screens/tahdir_output.dart lib/screens/mulazem_gen.dart \
+            lib/widgets/bank_asset_tree.dart \
+            test/tf_type_alias_test.dart \
             test/tahdir_dyn_assemble_partial_test.dart 2>&1 | tee /tmp/an.txt
           echo "--- errors: $(grep -cE '^\s+error •' /tmp/an.txt || true)"
       - name: unit tests
@@ -35,6 +40,7 @@ jobs:
           flutter test \
             test/tahdir_dyn_assemble_partial_test.dart \
             test/exam_short_type_test.dart \
+            test/tf_type_alias_test.dart \
             test/tahdir_book_text_questions_test.dart \
             test/tahdir_book_text_mode_test.dart \
             test/tahdir_book_text_body_test.dart \
