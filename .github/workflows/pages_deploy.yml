@@ -1,10 +1,19 @@
-name: pages deploy (banks)
+name: pages deploy
 on:
   workflow_dispatch:
     inputs:
+      project:
+        description: pages project
+        default: smartech-academy
       ref:
         description: source branch
         default: rel1431
+      overlay_prefix:
+        description: repo dir that mirrors the site root
+        default: assets/exam_banks_web
+      overlay_filters:
+        description: space separated subpaths (empty = everything under prefix)
+        default: ""
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -19,38 +28,45 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ inputs.project }}
         run: |
           python3 - <<'PY'
           import json,os,urllib.request
-          tok=os.environ['CF_TOKEN']; acct=os.environ['CF_ACCT']
+          tok=os.environ['CF_TOKEN']; acct=os.environ['CF_ACCT']; pr=os.environ['PROJECT']
           def g(u):
               r=urllib.request.Request(u,headers={'Authorization':'Bearer '+tok})
               return json.loads(urllib.request.urlopen(r,timeout=120).read())
-          base=f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/smartech-academy'
+          base=f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/{pr}'
           d=g(base+'/deployments?per_page=1')['result'][0]
           f=g(f'{base}/deployments/{d["id"]}')['result']['files']
           open('files.json','w').write(json.dumps(f))
-          print('production deployment',d['short_id'],'files',len(f))
+          open('project.txt','w').write(pr)
+          print('project',pr,'deployment',d['short_id'],'files',len(f))
           PY
       - name: Download the live site into site/
         run: |
           python3 - <<'PY'
-          import json,os,concurrent.futures,urllib.request,sys
-          files=json.load(open('files.json'))
+          import json,os,concurrent.futures,urllib.request,urllib.parse,sys
+          files=json.load(open('files.json')); pr=open('project.txt').read().strip()
+          host=f'https://{pr}.pages.dev'
+          class NR(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k): return None
+          op=urllib.request.build_opener(NR)
           def one(p):
-              url='https://smartech-academy.pages.dev'+urllib.parse.quote(p)
-              for attempt in range(4):
+              url=host+urllib.parse.quote(p)
+              for _ in range(4):
                   try:
                       r=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
-                      with urllib.request.urlopen(r,timeout=90) as resp: b=resp.read()
+                      with op.open(r,timeout=90) as resp: b=resp.read()
+                      if resp.status!=200: raise RuntimeError('status %s'%resp.status)
                       out='site'+p
-                      os.makedirs(os.path.dirname(out),exist_ok=True)
+                      d=os.path.dirname(out)
+                      if d: os.makedirs(d,exist_ok=True)
                       open(out,'wb').write(b)
                       return None
                   except Exception as e:
                       err=f'{p} {e}'
               return err
-          import urllib.parse
           errs=[]
           with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
               for r in ex.map(one,list(files)):
@@ -59,17 +75,49 @@ jobs:
           if errs:
               print(errs[:10]); sys.exit(1)
           PY
-      - name: Overlay the 10 updated banks
+      - name: Overlay the new files
+        env:
+          PREFIX: ${{ inputs.overlay_prefix }}
+          FILTERS: ${{ inputs.overlay_filters }}
         run: |
-          cp -v src/assets/tahdir_questions/*.json site/assets/assets/tahdir_questions/
-      - name: Verify file count is unchanged
+          python3 - <<'PY'
+          import os,shutil,glob
+          prefix=os.environ['PREFIX'].strip('/'); filters=[f.strip('/') for f in os.environ['FILTERS'].split() if f.strip()]
+          src=f'src/{prefix}'
+          roots=[os.path.join(src,f) for f in filters] if filters else [src]
+          n=0
+          for root in roots:
+              for dirpath,_,fnames in os.walk(root):
+                  for fn in fnames:
+                      full=os.path.join(dirpath,fn)
+                      rel=os.path.relpath(full,src)
+                      dst=os.path.join('site',rel)
+                      os.makedirs(os.path.dirname(dst),exist_ok=True)
+                      shutil.copyfile(full,dst); n+=1
+                      print('overlay',rel)
+          print('overlaid',n,'files')
+          open('overlaid.txt','w').write(str(n))
+          PY
+      - name: Verify nothing was lost
         run: |
-          want=$(python3 -c "import json;print(len(json.load(open('files.json'))))")
-          have=$(cd site && find . -type f | wc -l)
-          echo "want=$want have=$have"
-          if [ "$want" != "$have" ]; then echo "COUNT MISMATCH - aborting"; exit 1; fi
+          python3 - <<'PY'
+          import json,os,sys
+          files=json.load(open('files.json'))
+          have=set()
+          for dirpath,_,fnames in os.walk('site'):
+              for fn in fnames:
+                  p=os.path.join(dirpath,fn)[len('site'):]
+                  have.add(p)
+          missing=[p for p in files if p not in have]
+          added=[p for p in have if p not in files]
+          print('before',len(files),'after',len(have),'missing',len(missing),'added',len(added))
+          print('added sample',added[:10])
+          if missing:
+              print('MISSING FILES - aborting',missing[:10]); sys.exit(1)
+          open('expected_added.txt','w').write(str(len(added)))
+          PY
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy site --project-name=smartech-academy --branch=main --commit-dirty=true
+          command: pages deploy site --project-name=${{ inputs.project }} --branch=main --commit-dirty=true
