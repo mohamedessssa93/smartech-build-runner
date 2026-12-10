@@ -7,13 +7,16 @@ const out = { base, pages: [] };
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 430, height: 932 } });
 const page = await ctx.newPage();
+// لازم نفتح صفحة الكورس الأول عشان شاشة الترحيب بتظهر مرة واحدة وبتحجب الدرس
+await page.goto(base + '/labs/python-course/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.waitForTimeout(6000);
 let i = 0;
 for (const p of paths) {
   i++;
   const rec = { path: p };
   try {
     const r = await page.goto(base + p, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(8000);
+    await page.waitForTimeout(10000);
     rec.status = r ? r.status() : null;
     rec.url = page.url();
     rec.text = (await page.evaluate(() => document.body.innerText || '')).slice(0, 400);
