@@ -26,12 +26,19 @@ jobs:
         run: |
           mkdir -p test/p2tmp && cp runner/p2test/pack_fallback_test.dart test/p2tmp/
           OUT=/tmp/qa_nopacks.json flutter test test/p2tmp/pack_fallback_test.dart 2>&1 | tail -15
+      - name: exam_bank in the asset bundle (rootBundle, not network)
+        run: |
+          flutter test test/exam_bank_bundle_test.dart 2>&1 | tail -8
       - name: build web (no packs)
         run: |
           flutter build web --release --no-web-resources-cdn 2>&1 | tail -5
           test -f build/web/index.html
           ls build/web/assets/assets/tahdir_questions | head -3
           echo "packs in build: $(find build/web -path '*tahdir*/lessons/*' | wc -l)"
+          ls -l build/web/assets/assets/exam_bank/physics-p1/1-1.json
+          python3 -c "
+import json;d=json.load(open('build/web/assets/assets/exam_bank/physics-p1/1-1.json'));print('BUILD physics-p1/1-1 questions',len(d['questions']))"
+          for b in physics-p1 programming physics history; do echo -n "$b files in build: "; ls build/web/assets/assets/exam_bank/$b | wc -l; done
       - name: test B - WITH lesson packs (as PROD)
         run: |
           python3 tools/split_tahdir_lessons.py >/dev/null
