@@ -1,0 +1,75 @@
+name: pages deploy (banks)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: source branch
+        default: rel1431
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+          path: src
+      - name: Fetch current production file manifest
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request
+          tok=os.environ['CF_TOKEN']; acct=os.environ['CF_ACCT']
+          def g(u):
+              r=urllib.request.Request(u,headers={'Authorization':'Bearer '+tok})
+              return json.loads(urllib.request.urlopen(r,timeout=120).read())
+          base=f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/smartech-academy'
+          d=g(base+'/deployments?per_page=1')['result'][0]
+          f=g(f'{base}/deployments/{d["id"]}')['result']['files']
+          open('files.json','w').write(json.dumps(f))
+          print('production deployment',d['short_id'],'files',len(f))
+          PY
+      - name: Download the live site into site/
+        run: |
+          python3 - <<'PY'
+          import json,os,concurrent.futures,urllib.request,sys
+          files=json.load(open('files.json'))
+          def one(p):
+              url='https://smartech-academy.pages.dev'+urllib.parse.quote(p)
+              for attempt in range(4):
+                  try:
+                      r=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
+                      with urllib.request.urlopen(r,timeout=90) as resp: b=resp.read()
+                      out='site'+p
+                      os.makedirs(os.path.dirname(out),exist_ok=True)
+                      open(out,'wb').write(b)
+                      return None
+                  except Exception as e:
+                      err=f'{p} {e}'
+              return err
+          import urllib.parse
+          errs=[]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+              for r in ex.map(one,list(files)):
+                  if r: errs.append(r)
+          print('downloaded',len(files)-len(errs),'of',len(files),'errors',len(errs))
+          if errs:
+              print(errs[:10]); sys.exit(1)
+          PY
+      - name: Overlay the 10 updated banks
+        run: |
+          cp -v src/assets/tahdir_questions/*.json site/assets/assets/tahdir_questions/
+      - name: Verify file count is unchanged
+        run: |
+          want=$(python3 -c "import json;print(len(json.load(open('files.json'))))")
+          have=$(cd site && find . -type f | wc -l)
+          echo "want=$want have=$have"
+          if [ "$want" != "$have" ]; then echo "COUNT MISMATCH - aborting"; exit 1; fi
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=smartech-academy --branch=main --commit-dirty=true
