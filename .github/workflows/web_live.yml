@@ -48,6 +48,17 @@ jobs:
             done
           fi
           ls build/web/labs | head -20
+      - name: copy tahdir lesson packs into web build
+        run: |
+          for d in tahdir_questions tahdir_sources; do
+            if [ -d "assets/$d/lessons" ]; then
+              mkdir -p "build/web/assets/assets/$d/lessons"
+              cp -r "assets/$d/lessons/." "build/web/assets/assets/$d/lessons/"
+              echo "$d: $(find "build/web/assets/assets/$d/lessons" -type f | wc -l) files"
+            else
+              echo "::error::$d/lessons missing - run split_tahdir_lessons.py first"; exit 1
+            fi
+          done
       - name: firebase local + bundle name + sw manifest
         run: |
           sed -i 's#https://www.gstatic.com/firebasejs/#/vendor/firebase/#g' build/web/main.dart.js
