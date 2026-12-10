@@ -4,6 +4,10 @@ on:
     inputs:
       ref:
         default: rel1431
+      approve_deploy:
+        description: 'اكتب yes عشان ينشر على smartech-academy-2 (أي حاجة تانية = DRY RUN بس)'
+        default: 'no'
+        required: true
 jobs:
   p2:
     runs-on: ubuntu-latest
@@ -219,6 +223,42 @@ jobs:
           nohup python3 p2test/server.py /tmp/site 8099 >/tmp/srv.log 2>&1 &
           sleep 2
           node p2test/probe.mjs
+      - name: DRY RUN (بيتطبع دايمًا قبل أي نشر)
+        run: |
+          echo "DRY RUN — خطة النشر على smartech-academy-2"
+          python3 - <<'PY'
+          import json, os
+          before = json.load(open('/tmp/p2_before.json'))
+          after = json.load(open('/tmp/compare_after.json'))
+          files = 0
+          for dp, _, fns in os.walk('/tmp/site'):
+              files += len(fns)
+          print('project            : smartech-academy-2')
+          print('files in staging   :', files, '(limit 20000, headroom', 20000 - files, ')')
+          print('files live on P2   :', len(before))
+          print('removed            :', len(after['removed']))
+          print('changed (all)      :', len(after['changed']))
+          print('content changed    :', len(after['content_changed']), '(must be 0)')
+          print('added              :', len(after['added']))
+          print('APPROVE_DEPLOY     :', os.environ.get('APPROVE','?'))
+          PY
+        env:
+          APPROVE: ${{ inputs.approve_deploy }}
+      - name: deploy to P2 (only if approve_deploy == yes)
+        if: ${{ inputs.approve_deploy == 'yes' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm i -g wrangler@3 >/dev/null 2>&1
+          bash tools/deploy/deploy.sh /tmp/site smartech-academy-2
+      - name: live verification after deploy
+        if: ${{ inputs.approve_deploy == 'yes' }}
+        run: |
+          sleep 10
+          echo "--- version.json"; curl -s https://smartech-academy-2.pages.dev/version.json
+          echo "--- physics-p1/1-1"; curl -s https://smartech-academy-2.pages.dev/assets/assets/exam_bank/physics-p1/1-1.json | python3 -c "import json,sys;print('questions',len(json.load(sys.stdin)['questions']))"
+          echo "--- programming/1-1"; curl -s https://smartech-academy-2.pages.dev/assets/assets/exam_bank/programming/1-1.json | python3 -c "import json,sys;print('questions',len(json.load(sys.stdin)['questions']))"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
