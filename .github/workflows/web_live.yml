@@ -9,6 +9,9 @@ on:
       execute:
         description: 'true = ينشر فعلاً | false = فحص وطباعة بس'
         default: 'false'
+      exclude:
+        description: 'مسارات (مفصولة بفاصلة) تتشال من build/web قبل النشر'
+        default: ''
 jobs:
   web:
     runs-on: ubuntu-latest
@@ -35,6 +38,15 @@ jobs:
         run: |
           cp -r assets/site_overlay/. build/web/
           test -f build/web/sw.js
+          if [ -n "${{ inputs.exclude }}" ]; then
+            IFS=',' read -ra EX <<< "${{ inputs.exclude }}"
+            for p in "${EX[@]}"; do
+              p="$(echo "$p" | xargs)"
+              [ -z "$p" ] && continue
+              echo "excluding $p"
+              rm -rf "build/web/$p"
+            done
+          fi
           ls build/web/labs | head -20
       - name: firebase local + bundle name + sw manifest
         run: |
