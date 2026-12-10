@@ -263,6 +263,7 @@ crash_seen() {
 
 save_logs() {
   adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null || true
+  adb logcat -d -s flutter:* > "$OUT/flutter.txt" 2>/dev/null || true
   adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
   scrub "$OUT/crash.txt" "$ADMIN_PASSWORD" "$STUDENT_PASSWORD"
   scrub "$OUT/logcat.txt" "$ADMIN_PASSWORD" "$STUDENT_PASSWORD"
@@ -271,6 +272,20 @@ save_logs() {
   else
     say "  no crash buffer entries"
   fi
+}
+
+# First-run onboarding (تخطي / التالي): dismiss it until a login field shows.
+skip_onboarding() {
+  local i
+  for i in 1 2 3 4 5; do
+    if dump_ui && python3 "$TMP/ui.py" has "$TMP/ui.xml" "البريد|كلمة المرور|تسجيل الدخول|دخول" >/dev/null 2>&1; then
+      return 0
+    fi
+    if QUIET=1 tap_text "تخطي|تخطّي|Skip" "" 0; then nap 3; shot "onboarding-skip-$i"; continue; fi
+    if QUIET=1 tap_text "التالي|التالى|Next|ابدأ|هيا نبدأ" "" 0; then nap 3; shot "onboarding-next-$i"; continue; fi
+    return 0
+  done
+  return 0
 }
 
 # --- login helper ----------------------------------------------------------
@@ -282,6 +297,7 @@ login() {
     bad "$who credentials missing - step skipped"
     return 1
   fi
+  skip_onboarding
   if [ -n "$role_labels" ]; then
     IFS=',' read -r -a arr <<< "$role_labels"
     try_any 0 "${arr[@]}" || note "no role selector found (continuing)"
@@ -420,6 +436,10 @@ nap 2
 if crash_seen; then
   bad "the app crashed during launch"; save_logs; shot "crash-launch"; exit 3
 fi
+
+skip_onboarding
+shot "after-onboarding"
+ui_texts
 
 # ---------------------------------------------------------------- 2) admin
 say "== ADMIN =="
