@@ -36,8 +36,11 @@ jobs:
           ls build/web/assets/assets/tahdir_questions | head -3
           echo "packs in build: $(find build/web -path '*tahdir*/lessons/*' | wc -l)"
           ls -l build/web/assets/assets/exam_bank/physics-p1/1-1.json
-          python3 -c "
-import json;d=json.load(open('build/web/assets/assets/exam_bank/physics-p1/1-1.json'));print('BUILD physics-p1/1-1 questions',len(d['questions']))"
+          python3 - <<'PY'
+          import json
+          d = json.load(open('build/web/assets/assets/exam_bank/physics-p1/1-1.json'))
+          print('BUILD physics-p1/1-1 questions', len(d['questions']))
+          PY
           for b in physics-p1 programming physics history; do echo -n "$b files in build: "; ls build/web/assets/assets/exam_bank/$b | wc -l; done
       - name: test B - WITH lesson packs (as PROD)
         run: |
