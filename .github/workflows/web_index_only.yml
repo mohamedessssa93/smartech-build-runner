@@ -1,0 +1,96 @@
+name: index.html only deploy
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        default: smartech-academy
+      execute:
+        description: 'true = ينشر فعلاً | false = فحص وطباعة بس'
+        default: 'false'
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-build-runner
+          ref: main
+      - name: download the live production site
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,concurrent.futures,urllib.parse,sys
+          tok=os.environ['CF_TOKEN']; acct=os.environ['CF_ACCT']
+          def api(u):
+              r=urllib.request.Request(u,headers={'Authorization':'Bearer '+tok})
+              return json.loads(urllib.request.urlopen(r,timeout=120).read())
+          base=f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/smartech-academy'
+          d=api(base+'/deployments?per_page=1')['result'][0]
+          files=api(f'{base}/deployments/{d["id"]}')['result']['files']
+          json.dump(files,open('/tmp/live_files.json','w'))
+          print('live deployment',d['short_id'],'files',len(files))
+          def one(p):
+              for _ in range(4):
+                  try:
+                      r=urllib.request.Request('https://smartech-academy.pages.dev'+urllib.parse.quote(p),headers={'User-Agent':'Mozilla/5.0'})
+                      with urllib.request.urlopen(r,timeout=90) as resp:
+                          b=resp.read()
+                          if resp.status!=200: raise RuntimeError('status %s'%resp.status)
+                      out='/tmp/site'+p
+                      os.makedirs(os.path.dirname(out),exist_ok=True)
+                      open(out,'wb').write(b); return None
+                  except Exception as e: err=f'{p} {e}'
+              return err
+          errs=[]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+              for r in ex.map(one,list(files)):
+                  if r: errs.append(r)
+          print('downloaded',len(files)-len(errs),'of',len(files),'errors',len(errs))
+          if errs: print(errs[:10]); sys.exit(1)
+          PY
+      - name: swap index.html only
+        run: |
+          set -e
+          test -f shell/index.html || { echo "::error::shell/index.html missing in the runner repo"; exit 1; }
+          python3 - <<'PY'
+          import re,sys
+          live=open('/tmp/site/index.html',encoding='utf-8').read()
+          new=open('shell/index.html',encoding='utf-8').read()
+          lb=sorted(set(re.findall(r'main\.[0-9a-f]+\.dart\.js',live)))
+          nb=sorted(set(re.findall(r'main\.[0-9a-f]+\.dart\.js',new)))
+          print('live bundle:',lb)
+          print('new  bundle:',nb)
+          if not lb or lb!=nb:
+              print('::error::bundle reference changed - refusing (this deploy must not touch the app bundle)'); sys.exit(1)
+          for marker in ('smx-ready','__smStage','wa.me/201201744311'):
+              print('marker',marker,'count',new.count(marker))
+          if 'wa.me/201201744311' not in new:
+              print('::error::whatsapp link missing from index.html'); sys.exit(1)
+          open('/tmp/site/index.html','w',encoding='utf-8').write(new)
+          print('index.html swapped:',len(live),'->',len(new),'bytes')
+          PY
+      - name: guard
+        run: |
+          python3 - <<'PY'
+          import json,os,sys
+          live=json.load(open('/tmp/live_files.json'))
+          have=set()
+          for dp,_,fns in os.walk('/tmp/site'):
+              for fn in fns:
+                  have.add(os.path.join(dp,fn)[len('/tmp/site'):])
+          missing=[p for p in live if p not in have]
+          added=sorted(p for p in have if p not in live)
+          print('live',len(live),'staged',len(have),'missing',len(missing),'added',added)
+          if missing or added:
+              print('::error::file set changed - index-only deploy aborted'); sys.exit(1)
+          PY
+          echo "DRY RUN | project=${{ inputs.project }} | index.html only | files=$(find /tmp/site -type f | wc -l)"
+      - name: deploy
+        if: ${{ inputs.execute == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@3 pages deploy /tmp/site --project-name ${{ inputs.project }} --branch main --commit-dirty=true
