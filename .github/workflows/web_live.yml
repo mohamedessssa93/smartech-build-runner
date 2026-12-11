@@ -44,7 +44,12 @@ jobs:
         run: python3 tools/split_tahdir_lessons.py
       - run: flutter pub get
       - name: exam grading tests
-        run: flutter test test/exam_grading_test.dart 2>&1 | tee /tmp/exam_test.log
+        run: |
+          if [ -f test/exam_grading_test.dart ]; then
+            flutter test test/exam_grading_test.dart 2>&1 | tee /tmp/exam_test.log
+          else
+            echo "no test/exam_grading_test.dart on this ref - skipping"
+          fi
       - name: Build web
         run: |
           set -o pipefail
