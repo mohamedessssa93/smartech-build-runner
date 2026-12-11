@@ -1,0 +1,21 @@
+/* ===== SmarTech — video full page width (patch 2026-12-11) ===== */
+body .vstage{display:flex!important;flex-direction:column;justify-content:center;align-items:stretch}
+body .vdraw{width:100%!important}
+body .vdraw .scene{width:100%!important;max-width:none!important}
+body .vdraw .sart{width:100%!important;max-width:none!important}
+body .vdraw svg{width:100%!important;max-width:100%!important;height:auto!important}
+@media (min-width:761px){
+  body .vgrid{display:contents!important}
+  body .vsec{display:flex!important;flex-direction:column;gap:10px}
+  body .vstage{order:1;width:100%!important;min-height:0!important;padding:16px 18px;gap:10px}
+  body .vdraw svg{max-height:min(38vh,520px)!important}
+  body .vsec .bar{order:2}
+  body #caption{order:3}
+  body .vgrid .files{order:4;display:none!important}
+  body .fullbox{order:5}
+}
+@media (min-width:901px){
+  body .vgrid .files{display:block!important;width:100%!important;max-height:none!important;overflow:visible!important}
+  body #chapters{display:flex!important;flex-wrap:wrap;gap:6px}
+  body #chapters .chap{flex:0 1 auto;padding:5px 10px;border:1px solid var(--line);border-radius:99px;font-size:12px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+}

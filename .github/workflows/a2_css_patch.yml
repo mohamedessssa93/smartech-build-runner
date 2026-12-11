@@ -1,0 +1,92 @@
+name: a2 lesson.css patch (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      execute:
+        description: 'true = ينفّذ فعلاً (تنزيل + ديبلوي preview) | false = فحص بس'
+        default: 'false'
+      promote:
+        description: 'true = بعد نجاح الـpreview يعمل promote للـproduction'
+        default: 'false'
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: download academy-2 snapshot + patch + verify
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          EXECUTE: ${{ inputs.execute }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.parse, hashlib, random, concurrent.futures
+          tok=os.environ['CF_TOKEN']; acct=os.environ['CF_ACCT']
+          def api(u):
+              r=urllib.request.Request(u, headers={'Authorization':'Bearer '+tok,'User-Agent':'a2-patch'})
+              return json.load(urllib.request.urlopen(r, timeout=60))
+          base=f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/smartech-academy-2'
+          dep=api(base+'/deployments?per_page=1')['result'][0]
+          files=api(f'{base}/deployments/{dep["id"]}')['result']['files']
+          print('deployment', dep['short_id'], 'files', len(files))
+          if len(files)!=15397:
+              print('::error::file count %d != 15397' % len(files)); sys.exit(1)
+          if os.environ.get('EXECUTE')!='true':
+              print('EXECUTE!=true — inventory only'); sys.exit(0)
+          def get(item):
+              p,h=item
+              out='/tmp/a2'+p
+              os.makedirs(os.path.dirname(out), exist_ok=True)
+              try:
+                  req=urllib.request.Request('https://smartech-academy-2.pages.dev'+urllib.parse.quote(p), headers={'User-Agent':'Mozilla/5.0'})
+                  data=urllib.request.urlopen(req, timeout=180).read()
+                  open(out,'wb').write(data)
+                  return (p, hashlib.md5(data).hexdigest(), h)
+              except Exception:
+                  return (p, None, h)
+          res=[]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
+              for r in ex.map(get, files.items()): res.append(r)
+          bad=[r[0] for r in res if r[1] is None]
+          mism=[r[0] for r in res if r[1] is not None and r[1]!=r[2]]
+          print('downloaded', len(res)-len(bad), 'errors', len(bad), 'hash_mismatch', len(mism))
+          if bad or mism:
+              print('::error::download incomplete or bytes differ', bad[:3], mism[:3]); sys.exit(1)
+          sample=random.sample(sorted(files), 50)
+          miss=[p for p in sample if not os.path.isfile('/tmp/a2'+p)]
+          print('random 50 byte-check:', 'ok' if not miss else miss[:3])
+          if miss: sys.exit(1)
+          patch=open('patches/lesson-video-fullwidth.patch.css','rb').read()
+          for p in ('/labs/freelance-course/graphic-design/lesson.css','/labs/freelance-course/media-buying/lesson.css'):
+              fp='/tmp/a2'+p
+              before=os.path.getsize(fp)
+              if b'video full page width' in open(fp,'rb').read():
+                  print('already patched', p, before); continue
+              with open(fp,'ab') as f: f.write(b'\n'+patch)
+              print('patched', p, before, '->', os.path.getsize(fp))
+          PY
+      - name: deploy preview
+        if: ${{ inputs.execute == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@3 pages deploy /tmp/a2 --project-name smartech-academy-2 --branch css-patch-preview --commit-dirty=true 2>&1 | tee /tmp/deploy.log | tail -6
+          grep -oE 'https://[a-z0-9]+\.smartech-academy-2\.pages\.dev' /tmp/deploy.log | tail -1 > /tmp/preview_url.txt || true
+          echo "PREVIEW=$(cat /tmp/preview_url.txt)"
+      - name: verify preview
+        if: ${{ inputs.execute == 'true' }}
+        run: |
+          U=$(cat /tmp/preview_url.txt)
+          test -n "$U" || { echo "::error::no preview url"; exit 1; }
+          for p in /labs/freelance-course/graphic-design/lesson.css /labs/freelance-course/media-buying/lesson.css /labs/freelance-course/lesson-l1-1/ /labs/freelance-course/media-buying/lesson-l1-1/ /data/islamiat/athkar.json; do
+            printf '%s ' "$p"; curl -s -o /dev/null -w '%{http_code} %{size_download}\n' "$U$p"
+          done
+      - name: promote to production
+        if: ${{ inputs.execute == 'true' && inputs.promote == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@3 pages deploy /tmp/a2 --project-name smartech-academy-2 --branch main --commit-dirty=true 2>&1 | tail -4
