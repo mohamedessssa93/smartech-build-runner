@@ -20,11 +20,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: mohamedessssa93/smartech-apk-build
-          ref: ${{ inputs.ref }}
-          token: ${{ secrets.SRC_TOKEN }}
       - name: only_labs guard
         env:
           PROJECT: ${{ inputs.project }}
@@ -35,6 +30,11 @@ jobs:
             exit 1
           fi
           echo "only_labs guard ok | project=$PROJECT only_labs=$ONLY_LABS"
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
