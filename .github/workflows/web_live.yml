@@ -24,9 +24,10 @@ jobs:
         env:
           PROJECT: ${{ inputs.project }}
           ONLY_LABS: ${{ inputs.only_labs }}
+          EXECUTE: ${{ inputs.execute }}
         run: |
-          if [ "$PROJECT" = "smartech-academy-3" ] && [ -z "$(echo $ONLY_LABS | tr -d ' ,')" ]; then
-            echo "::error::only_labs is required when project=smartech-academy-3 — refusing to deploy the whole site"
+          if [ "$PROJECT" = "smartech-academy-3" ] && [ -z "$(echo $ONLY_LABS | tr -d ' ,')" ] && [ "$EXECUTE" = "true" ]; then
+            echo "::error::only_labs is required when project=smartech-academy-3 and execute=true — refusing to deploy the whole site"
             exit 1
           fi
           echo "only_labs guard ok | project=$PROJECT only_labs=$ONLY_LABS"
