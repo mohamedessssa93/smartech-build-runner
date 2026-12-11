@@ -93,10 +93,13 @@ jobs:
           echo "BUNDLE=$BUNDLE" >> $GITHUB_ENV
       - name: real loading screen in index.html
         run: |
-          python3 tools/deploy/patch_index.py build/web
-          grep -q '__smStage' build/web/index.html
-          grep -q 'smx-ready' build/web/index.html
-          grep -c 'smx-ready' build/web/index.html
+          if [ -f tools/deploy/patch_index.py ]; then
+            python3 tools/deploy/patch_index.py build/web
+            grep -q '__smStage' build/web/index.html
+            grep -q 'smx-ready' build/web/index.html
+          else
+            echo "no tools/deploy/patch_index.py on this ref - old build, skipping"
+          fi
       - name: version.json
         run: python3 tools/deploy/gen_version_json.py build/web && cat build/web/version.json
       - name: download the live production site
