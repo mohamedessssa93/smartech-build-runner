@@ -84,6 +84,12 @@ jobs:
           python3 tools/gen_sw_manifest.py build/web
           test -f build/web/sw-manifest.json
           echo "BUNDLE=$BUNDLE" >> $GITHUB_ENV
+      - name: real loading screen in index.html
+        run: |
+          python3 tools/deploy/patch_index.py build/web
+          grep -q '__smStage' build/web/index.html
+          grep -q 'smx-ready' build/web/index.html
+          grep -c 'smx-ready' build/web/index.html
       - name: version.json
         run: python3 tools/deploy/gen_version_json.py build/web && cat build/web/version.json
       - name: download the live production site
