@@ -187,7 +187,7 @@ jobs:
               if name in keep: kept+=1; continue
               shutil.rmtree(p2); removed+=1
           print('pruned lab folders:',removed,'kept:',kept)
-          ALWAYS_TOP={'labs','assets','vendor','canvaskit','icons','fonts','code_runner'}
+          ALWAYS_TOP={'labs','assets','media','vendor','canvaskit','icons','fonts','code_runner'}
           ALWAYS_FILE={'index.html','sw.js','manifest.json','flutter.js','main.dart.js','version.json','favicon.png','logo.jpg','passkey.js','passcode.js','_headers','flutter_bootstrap.js','flutter_service_worker.js'}
           keep_top=set(f.split('/')[0] for f in shared) | ALWAYS_TOP
           for name in sorted(os.listdir(site)):
