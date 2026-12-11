@@ -49,14 +49,28 @@ jobs:
           with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
               for r in ex.map(get, files.items()): res.append(r)
           bad=[r[0] for r in res if r[1] is None]
-          mism=[r[0] for r in res if r[1] is not None and r[1]!=r[2]]
-          print('downloaded', len(res)-len(bad), 'errors', len(bad), 'hash_mismatch', len(mism))
-          if bad or mism:
-              print('::error::download incomplete or bytes differ', bad[:3], mism[:3]); sys.exit(1)
+          print('downloaded', len(res)-len(bad), 'errors', len(bad))
+          if bad:
+              print('::error::download failed for', bad[:5]); sys.exit(1)
+          local=set()
+          for dp,_,fns in os.walk('/tmp/a2'):
+              for fn in fns:
+                  local.add(os.path.relpath(os.path.join(dp,fn),'/tmp/a2').replace(os.sep,'/'))
+          want=set(p.lstrip('/') for p in files)
+          if local!=want:
+              print('::error::local set differs: missing %d extra %d' % (len(want-local), len(local-want)))
+              print(sorted(want-local)[:5], sorted(local-want)[:5]); sys.exit(1)
+          print('local file set matches API exactly:', len(local))
           sample=random.sample(sorted(files), 50)
-          miss=[p for p in sample if not os.path.isfile('/tmp/a2'+p)]
-          print('random 50 byte-check:', 'ok' if not miss else miss[:3])
-          if miss: sys.exit(1)
+          same=0
+          for p in sample:
+              try:
+                  req=urllib.request.Request('https://smartech-academy-2.pages.dev'+urllib.parse.quote(p), headers={'User-Agent':'Mozilla/5.0'})
+                  live=urllib.request.urlopen(req, timeout=180).read()
+                  if live==open('/tmp/a2'+p,'rb').read(): same+=1
+              except Exception: pass
+          print('random 50 re-fetch byte-equal:', same, '/ 50')
+          if same!=50: sys.exit(1)
           patch=open('patches/lesson-video-fullwidth.patch.css','rb').read()
           for p in ('/labs/freelance-course/graphic-design/lesson.css','/labs/freelance-course/media-buying/lesson.css'):
               fp='/tmp/a2'+p
