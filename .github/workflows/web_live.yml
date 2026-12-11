@@ -86,6 +86,7 @@ jobs:
       - name: version.json
         run: python3 tools/deploy/gen_version_json.py build/web && cat build/web/version.json
       - name: download the live production site
+        if: inputs.only_labs == ''
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -176,9 +177,19 @@ jobs:
               if name in keep: kept+=1; continue
               shutil.rmtree(p); removed+=1
           print('pruned lab folders:',removed,'kept:',kept)
-          print('staged files after prune:',sum(len(f) for _,_,f in os.walk('/tmp/site')))
+          # only_labs deploy: the project gets the kept lab folders and nothing else
+          site='/tmp/site'
+          for name in sorted(os.listdir(site)):
+              if name=='labs': continue
+              p=os.path.join(site,name)
+              if os.path.isdir(p): shutil.rmtree(p)
+              else: os.remove(p)
+          n=sum(len(f) for _,_,f in os.walk(site))
+          print('staged files after prune:',n)
+          if n==0: print('::error::nothing left to deploy'); sys.exit(1)
           PY
       - name: prune stale lesson packs
+        if: inputs.only_labs == ''
         run: |
           python3 - <<'PY'
           import os
@@ -193,6 +204,7 @@ jobs:
           print('pruned stale pack files:',removed)
           PY
       - name: guard
+        if: inputs.only_labs == ''
         run: |
           python3 - <<'PY'
           import json,os,sys
