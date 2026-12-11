@@ -226,6 +226,14 @@ jobs:
                   if not os.path.exists(os.path.join(keep,f)):
                       os.remove(os.path.join(live,f)); removed+=1
           print('pruned stale pack files:',removed)
+          from collections import Counter
+          c=Counter()
+          for dp,_,fns in os.walk('/tmp/site'):
+              rel=os.path.relpath(dp,'/tmp/site')
+              top=rel.split(os.sep)[0] if rel!='.' else '(root)'
+              c[top]+=len(fns)
+          print('staged total:',sum(c.values()))
+          for k,v in c.most_common(15): print('   topdir',k,v)
           PY
       - name: guard
         if: inputs.only_labs == ''
