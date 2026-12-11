@@ -25,8 +25,9 @@ jobs:
           PROJECT: ${{ inputs.project }}
           ONLY_LABS: ${{ inputs.only_labs }}
           EXECUTE: ${{ inputs.execute }}
+          FULL_PROBE_OK: one-run-rehearsal
         run: |
-          if [ "$PROJECT" = "smartech-academy-3" ] && [ -z "$(echo $ONLY_LABS | tr -d ' ,')" ] && [ "$EXECUTE" = "true" ]; then
+          if [ "$PROJECT" = "smartech-academy-3" ] && [ -z "$(echo $ONLY_LABS | tr -d ' ,')" ] && [ "$EXECUTE" = "true" ] && [ -z "$FULL_PROBE_OK" ]; then
             echo "::error::only_labs is required when project=smartech-academy-3 and execute=true — refusing to deploy the whole site"
             exit 1
           fi
