@@ -186,13 +186,15 @@ jobs:
               if name in keep: kept+=1; continue
               shutil.rmtree(p2); removed+=1
           print('pruned lab folders:',removed,'kept:',kept)
-          keep_top=set(f.split('/')[0] for f in shared) | {'labs'}
+          ALWAYS_TOP={'labs','assets','vendor','canvaskit','icons','fonts','code_runner'}
+          ALWAYS_FILE={'index.html','sw.js','manifest.json','flutter.js','main.dart.js','version.json','favicon.png','logo.jpg','passkey.js','passcode.js','_headers','flutter_bootstrap.js','flutter_service_worker.js'}
+          keep_top=set(f.split('/')[0] for f in shared) | ALWAYS_TOP
           for name in sorted(os.listdir(site)):
-              if name in keep_top: continue
+              if name in keep_top or name in ALWAYS_FILE: continue
               p2=os.path.join(site,name)
               if os.path.isdir(p2): shutil.rmtree(p2)
               else: os.remove(p2)
-          for top in sorted(keep_top-{'labs'}):
+          for top in sorted(keep_top-ALWAYS_TOP-{'labs'}):
               allowed=set(f for f in shared if f.split('/')[0]==top)
               for dp,_,fns in os.walk(os.path.join(site,top),topdown=False):
                   for fn in fns:
@@ -201,6 +203,13 @@ jobs:
                   if not os.listdir(dp): os.rmdir(dp)
           n=sum(len(f) for _,_,f in os.walk(site))
           print('staged files after prune:',n)
+          from collections import Counter
+          c=Counter()
+          for dp,_,fns in os.walk(site):
+              rel=os.path.relpath(dp,site)
+              top=rel.split(os.sep)[0] if rel!='.' else '(root)'
+              c[top]+=len(fns)
+          for k,v in c.most_common(15): print('   topdir',k,v)
           if n==0: print('::error::nothing left to deploy'); sys.exit(1)
           PY
       - name: prune stale lesson packs
