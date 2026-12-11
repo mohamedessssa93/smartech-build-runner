@@ -12,6 +12,9 @@ on:
       exclude:
         description: 'مسارات (مفصولة بفاصلة) تتشال من build/web قبل النشر'
         default: ''
+      only_labs:
+        description: 'سلاگات معامل (مفصولة بفاصلة) — إجباري لما project = smartech-academy-3'
+        default: ''
 jobs:
   web:
     runs-on: ubuntu-latest
@@ -22,6 +25,16 @@ jobs:
           repository: mohamedessssa93/smartech-apk-build
           ref: ${{ inputs.ref }}
           token: ${{ secrets.SRC_TOKEN }}
+      - name: only_labs guard
+        env:
+          PROJECT: ${{ inputs.project }}
+          ONLY_LABS: ${{ inputs.only_labs }}
+        run: |
+          if [ "$PROJECT" = "smartech-academy-3" ] && [ -z "$(echo $ONLY_LABS | tr -d ' ,')" ]; then
+            echo "::error::only_labs is required when project=smartech-academy-3 — refusing to deploy the whole site"
+            exit 1
+          fi
+          echo "only_labs guard ok | project=$PROJECT only_labs=$ONLY_LABS"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -120,6 +133,50 @@ jobs:
                   os.makedirs(os.path.dirname(dst),exist_ok=True)
                   shutil.copyfile(src,dst); n+=1
           print('overlaid',n,'files from build/web')
+          PY
+      - name: only_labs reference check + prune
+        if: inputs.only_labs != ''
+        env:
+          ONLY_LABS: ${{ inputs.only_labs }}
+        run: |
+          python3 - <<'PY'
+          import os,re,sys,shutil
+          keep=[s.strip() for s in os.environ['ONLY_LABS'].split(',') if s.strip()]
+          root='/tmp/site/labs'
+          print('only_labs:',keep)
+          missing=[s for s in keep if not os.path.isdir(os.path.join(root,s))]
+          if missing:
+              print('::error::only_labs slugs missing from the build:',missing); sys.exit(1)
+          ref=re.compile(r'''(?:src|href|poster|data-src)\s*=\s*["']([^"']+)["']|["'](/[^"'\s]+\.(?:js|css|png|jpg|jpeg|webp|svg|mp3|mp4|json|woff2?|ttf))["']''')
+          bad=[]
+          for s in keep:
+              base=os.path.join(root,s)
+              for dp,_,fns in os.walk(base):
+                  for fn in fns:
+                      if not fn.lower().endswith(('.html','.js','.css')): continue
+                      fp=os.path.join(dp,fn)
+                      try: txt=open(fp,encoding='utf-8',errors='ignore').read()
+                      except Exception: continue
+                      for m in ref.finditer(txt):
+                          u=m.group(1) or m.group(2) or ''
+                          if not u or u.startswith(('#','data:','mailto:','tel:','javascript:')): continue
+                          if u.startswith(('http://','https://','//')): continue
+                          if u.startswith('/') or u.startswith('../'):
+                              bad.append((os.path.relpath(fp,root),u))
+          if bad:
+              print('::error::lab pages reference paths outside their own folder — prune refused')
+              for f,u in bad[:40]: print('  ',f,'->',u)
+              print('total outside refs:',len(bad))
+              sys.exit(1)
+          print('reference check ok: no outside refs in',len(keep),'lab folder(s)')
+          removed=0; kept=0
+          for name in sorted(os.listdir(root)):
+              p=os.path.join(root,name)
+              if not os.path.isdir(p): continue
+              if name in keep: kept+=1; continue
+              shutil.rmtree(p); removed+=1
+          print('pruned lab folders:',removed,'kept:',kept)
+          print('staged files after prune:',sum(len(f) for _,_,f in os.walk('/tmp/site')))
           PY
       - name: prune stale lesson packs
         run: |
