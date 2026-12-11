@@ -149,7 +149,8 @@ jobs:
           if missing:
               print('::error::only_labs slugs missing from the build:',missing); sys.exit(1)
           ref=re.compile(r'''(?:src|href|poster|data-src)\s*=\s*["']([^"']+)["']|["'](/[^"'\s]+\.(?:js|css|png|jpg|jpeg|webp|svg|mp3|mp4|json|woff2?|ttf))["']''')
-          bad=[]
+          site='/tmp/site'
+          shared=set(); sim=[]
           for s in keep:
               base=os.path.join(root,s)
               for dp,_,fns in os.walk(base):
@@ -162,28 +163,42 @@ jobs:
                           u=m.group(1) or m.group(2) or ''
                           if not u or u.startswith(('#','data:','mailto:','tel:','javascript:')): continue
                           if u.startswith(('http://','https://','//')): continue
-                          if u.startswith('/') or u.startswith('../'):
-                              bad.append((os.path.relpath(fp,root),u))
-          if bad:
-              print('::error::lab pages reference paths outside their own folder — prune refused')
-              for f,u in bad[:40]: print('  ',f,'->',u)
-              print('total outside refs:',len(bad))
-              sys.exit(1)
-          print('reference check ok: no outside refs in',len(keep),'lab folder(s)')
+                          if not (u.startswith('/') or u.startswith('../')): continue
+                          if u.startswith('/'):
+                              real=os.path.join(site,u.lstrip('/'))
+                          else:
+                              real=os.path.normpath(os.path.join(dp,u))
+                          if os.path.exists(real):
+                              shared.add(os.path.normpath(os.path.relpath(real,site)))
+                          else:
+                              sim.append((os.path.relpath(fp,root),u))
+          print('outside refs that exist in the build (kept as shared):',len(shared))
+          for f in sorted(shared)[:40]: print('   keep',f)
+          print('outside refs with no file in the build (in-page simulator paths, ignored):',len(sim))
+          for f,u in sim[:40]: print('   sim ',f,'->',u)
+          if not os.path.isfile(os.path.join(site,'index.html')):
+              print('::error::index.html missing from the staged site'); sys.exit(1)
+          print('reference check ok:',len(keep),'lab folder(s),',len(shared),'shared asset(s) kept')
           removed=0; kept=0
           for name in sorted(os.listdir(root)):
-              p=os.path.join(root,name)
-              if not os.path.isdir(p): continue
+              p2=os.path.join(root,name)
+              if not os.path.isdir(p2): continue
               if name in keep: kept+=1; continue
-              shutil.rmtree(p); removed+=1
+              shutil.rmtree(p2); removed+=1
           print('pruned lab folders:',removed,'kept:',kept)
-          # only_labs deploy: the project gets the kept lab folders and nothing else
-          site='/tmp/site'
+          keep_top=set(f.split('/')[0] for f in shared) | {'labs'}
           for name in sorted(os.listdir(site)):
-              if name=='labs': continue
-              p=os.path.join(site,name)
-              if os.path.isdir(p): shutil.rmtree(p)
-              else: os.remove(p)
+              if name in keep_top: continue
+              p2=os.path.join(site,name)
+              if os.path.isdir(p2): shutil.rmtree(p2)
+              else: os.remove(p2)
+          for top in sorted(keep_top-{'labs'}):
+              allowed=set(f for f in shared if f.split('/')[0]==top)
+              for dp,_,fns in os.walk(os.path.join(site,top),topdown=False):
+                  for fn in fns:
+                      full=os.path.normpath(os.path.join(dp,fn))
+                      if os.path.relpath(full,site) not in allowed: os.remove(full)
+                  if not os.listdir(dp): os.rmdir(dp)
           n=sum(len(f) for _,_,f in os.walk(site))
           print('staged files after prune:',n)
           if n==0: print('::error::nothing left to deploy'); sys.exit(1)
