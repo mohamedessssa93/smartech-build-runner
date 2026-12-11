@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <base href="/">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="منصة SmarTech Academy التعليمية">
+  <meta name="theme-color" content="#1B3FA0">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="SmarTech Academy">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- تسريع الاتصالات الأولى: فتح القنوات قبل طلب الملفات -->
+  <link rel="preconnect" href="https://firestore.googleapis.com">
+  <link rel="preconnect" href="https://identitytoolkit.googleapis.com">
+  <link rel="preconnect" href="https://apis.google.com">
+  <!-- تسخين كاش الملف الرئيسي بالتوازي مع باقي التحميل -->
+  
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>SmarTech Academy</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html,body{margin:0;padding:0;height:100%;background:#F7FAFF;}
+    #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#F7FAFF;z-index:9999;font-family:sans-serif;padding:0 28px;box-sizing:border-box;}
+    #splash img{width:96px;height:96px;border-radius:24px;box-shadow:0 6px 24px rgba(27,63,160,.18);}
+    #splash .t{margin-top:18px;color:#1B3FA0;font-size:20px;font-weight:700;letter-spacing:.3px;}
+    #smTrack{margin-top:26px;width:100%;max-width:260px;height:8px;border-radius:99px;background:#DCE7FF;overflow:hidden;}
+    #smBar{display:block;height:100%;width:0%;border-radius:99px;background:#1B3FA0;transition:width .18s linear;}
+    #smPct{margin-top:12px;color:#1B3FA0;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;}
+    #smMsg{margin-top:8px;color:#5A6B8C;font-size:13px;text-align:center;line-height:1.6;max-width:280px;min-height:20px;}
+    #smRetry{margin-top:16px;padding:10px 26px;border:0;border-radius:99px;background:#1B3FA0;color:#fff;font-size:15px;font-weight:700;font-family:inherit;}
+    #smRetry[hidden]{display:none}
+  </style>
+<style id="smAdStyle">
+    /* كارت إعلان فوق التطبيق (طبقة مستقلة، مبتلمسش أي ستايل موجود) */
+    #smAdBack{position:fixed;inset:0;z-index:2147483001;background:rgba(8,4,22,.62);
+      -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
+      display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;
+      overscroll-behavior:contain;touch-action:none;
+      font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+    #smAdCard{width:min(90%,480px);max-height:100%;overflow:hidden;border-radius:18px;
+      background:#1b0f38;border:1px solid #ffffff1f;
+      box-shadow:0 18px 50px -12px #000000cc,0 0 0 1px #ffffff0a;
+      display:flex;flex-direction:column;direction:rtl}
+    #smAdCard .sm-ad-imgwrap{position:relative;width:100%;aspect-ratio:16/9;background:#120828;flex:0 0 auto;overflow:hidden}
+    #smAdCard .sm-ad-imgwrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;display:block}
+    #smAdCard .sm-ad-x{position:absolute;top:8px;left:8px;width:30px;height:30px;border-radius:50%;
+      border:1px solid #ffffff33;background:rgba(11,6,32,.62);color:#fff;font-size:17px;line-height:1;
+      display:grid;place-items:center;cursor:pointer;padding:0;
+      -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+    #smAdCard .sm-ad-x:active{background:rgba(11,6,32,.85)}
+    #smAdCard .sm-ad-body{padding:14px 15px 15px;display:flex;flex-direction:column;gap:12px}
+    #smAdCard .sm-ad-text{font-size:14.5px;line-height:1.65;color:#ece5ff;margin:0;
+      display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    #smAdCard .sm-ad-btn{width:100%;height:46px;border:0;border-radius:12px;cursor:pointer;
+      font-family:inherit;font-size:15px;font-weight:700;color:#fff;letter-spacing:.2px;
+      background:linear-gradient(135deg,#6d28d9 0%,#4f46e5 55%,#22d3ee 130%);
+      box-shadow:0 6px 18px -6px #6d28d9aa;display:flex;align-items:center;justify-content:center;
+      gap:7px;text-decoration:none;box-sizing:border-box}
+    #smAdCard .sm-ad-btn:active{filter:brightness(.92)}
+    #smAdCard .sm-ad-btn svg{width:15px;height:15px;flex:0 0 auto;opacity:.92}
+  </style>
+</head>
+<body>
+  <script>
+  /* كل مكتبات الطرف التالت محلية: أي سكربت firebase من جوجل بيتحوّل لنسختنا المحلية
+     (FlutterFire بيحقن سكربت SDK بنفسه من gstatic، والـshim ده بيحوّله لـ/vendor/firebase). */
+  (function () {
+    var PREFIX = 'https://www.gstatic.com/firebasejs/';
+    function localize(u) {
+      if (typeof u !== 'string' || u.indexOf(PREFIX) !== 0) return u;
+      var rest = u.substring(PREFIX.length);
+      var slash = rest.indexOf('/');
+      return '/vendor/firebase/' + (slash >= 0 ? rest.substring(slash + 1) : rest);
+    }
+    var d = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src');
+    if (d && d.set) {
+      Object.defineProperty(HTMLScriptElement.prototype, 'src', {
+        configurable: true,
+        get: function () { return d.get.call(this); },
+        set: function (v) { d.set.call(this, localize(v)); }
+      });
+    }
+    var setAttr = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (n, v) {
+      try { if (this.tagName === 'SCRIPT' && String(n).toLowerCase() === 'src') v = localize(v); } catch (e) {}
+      return setAttr.call(this, n, v);
+    };
+    var append = Node.prototype.appendChild;
+    Node.prototype.appendChild = function (n) {
+      try { if (n && n.tagName === 'SCRIPT' && n.src) n.src = localize(n.src); } catch (e) {}
+      return append.call(this, n);
+    };
+  })();
+  </script>
+  <script src='/vendor/pdfjs/pdf.min.mjs' type='module'></script>
+  <script type='module'>
+  var { pdfjsLib } = globalThis;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.mjs';
+
+  var pdfRenderOptions = {
+    cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.6.82/cmaps/',
+    cMapPacked: true,
+  }
+  </script>
+  <div id="splash">
+    <img src="logo.jpg" alt="SmarTech Academy">
+    <div class="t">SmarTech Academy</div>
+    <div id="smTrack"><i id="smBar"></i></div>
+    <div id="smPct">0%</div>
+    <div id="smMsg">بنحمّل التطبيق…</div>
+    <button id="smRetry" hidden onclick="__smRetry()">حاول تاني</button>
+  </div>
+  <script src="passkey.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      var KEY = 'smx-sw-reload';
+      // بنسجّل على طول مش مستنيين load: صفحة Flutter بتفضل "بتتحمل" مدة طويلة،
+      // وطول ما هي كده الـSW القديم بيفضل يخدم نسخة قديمة من الواجهة.
+      var hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+        .then(function (reg) { try { reg.update(); } catch (_) {} })
+        .catch(function () {});
+      // نسخة جديدة أخدت السيطرة: تحميل واحد بس عشان الواجهة تبقى النسخة الجديدة.
+      // (من غير الحارس ده ممكن يحصل reload متكرر، وبنستثني أول زيارة من غير SW.)
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController) return;
+        try {
+          if (sessionStorage.getItem(KEY) === '1') return;
+          sessionStorage.setItem(KEY, '1');
+        } catch (_) {}
+        location.reload();
+      });
+      // بعد ما الصفحة تستقر نرفع الحارس عشان التحديث اللي بعده يشتغل عادي.
+      setTimeout(function () { try { sessionStorage.removeItem(KEY); } catch (_) {} }, 8000);
+    }
+  </script>
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+      function kind() {
+        var c = navigator.connection || {};
+        var t = String(c.type || '').toLowerCase();
+        if (t) return (t === 'wifi' || t === 'ethernet' || t === 'wired') ? 'wifi' : (t === 'none' ? '' : 'cellular');
+        var e = String(c.effectiveType || '').toLowerCase();
+        if (c.saveData || e === 'slow-2g' || e === '2g' || e === '3g') return '';
+        return /android|iphone|ipad|ipod|mobile|tablet/i.test(navigator.userAgent) ? '' : 'desktop';
+      }
+      function send() {
+        var c = navigator.serviceWorker.controller;
+        if (!c) return;
+        try { c.postMessage({ type: 'smx-net', kind: kind() }); } catch (_) {}
+      }
+      navigator.serviceWorker.addEventListener('controllerchange', send);
+      window.addEventListener('online', send);
+      window.addEventListener('offline', send);
+      var conn = navigator.connection;
+      if (conn && conn.addEventListener) conn.addEventListener('change', send);
+      send();
+      setInterval(send, 30000);
+    })();
+  </script>
+  <script>
+    (()=>{var C={blink:!0,gecko:!1,webkit:!1,unknown:!1},A=()=>navigator.vendor==="Google Inc."||navigator.userAgent.includes("Edg/")?"blink":navigator.vendor==="Apple Computer, Inc."?"webkit":navigator.vendor===""&&navigator.userAgent.includes("Firefox")?"gecko":"unknown",T=A(),x=()=>typeof ImageDecoder>"u"?!1:T==="blink",R=()=>typeof Intl.v8BreakIterator<"u"&&typeof Intl.Segmenter<"u",j=()=>typeof window.TextCluster<"u",B=()=>{let n=[0,97,115,109,1,0,0,0,1,5,1,95,1,120,0];return WebAssembly.validate(new Uint8Array(n))},K=()=>{let n=document.createElement("canvas");return n.width=1,n.height=1,n.getContext("webgl2")!=null?2:n.getContext("webgl")!=null?1:-1},$=()=>window.chrome&&chrome.runtime&&chrome.runtime.id,f={browserEngine:T,hasImageCodecs:x(),hasChromiumBreakIterators:R(),hasTextCluster:j(),supportsWasmGC:B(),crossOriginIsolated:window.crossOriginIsolated,webGLVersion:K(),isChromeExtension:$()};function m(...n){return new URL(W(...n),document.baseURI).toString()}function W(...n){return n.filter(e=>!!e).map((e,s)=>s===0?L(e):F(L(e))).filter(e=>e.length).join("/")}function F(n){let e=0;for(;e<n.length&&n.charAt(e)==="/";)e++;return n.substring(e)}function L(n){let e=n.length;for(;e>0&&n.charAt(e-1)==="/";)e--;return n.substring(0,e)}function _(n,e){return n.canvasKitBaseUrl?n.canvasKitBaseUrl:e.engineRevision&&!e.useLocalCanvasKit?W("https://www.gstatic.com/flutter-canvaskit",e.engineRevision):"canvaskit"}var g=class{constructor(){this._scriptLoaded=!1}setTrustedTypesPolicy(e){this._ttPolicy=e}async loadEntrypoint(e){let{entrypointUrl:s=m("main.f93b281374ac7381.dart.js"),onEntrypointLoaded:t,nonce:r}=e||{};return this._loadJSEntrypoint(s,t,r)}async load(e,s,t,r,i){i??=a=>{a.initializeEngine(t).then(l=>l.runApp())};let{entrypointBaseUrl:o}=t,{entryPointBaseUrl:c}=t;if(!o&&c&&(console.warn("[deprecated] `entryPointBaseUrl` is deprecated and will be removed in a future release. Use `entrypointBaseUrl` instead."),o=c),e.compileTarget==="dart2wasm")return this._loadWasmEntrypoint(e,s,o,i);{let a=e.mainJsPath??"main.f93b281374ac7381.dart.js",l=m(o,a);return this._loadJSEntrypoint(l,i,r)}}didCreateEngineInitializer(e){typeof this._didCreateEngineInitializerResolve=="function"&&(this._didCreateEngineInitializerResolve(e),this._didCreateEngineInitializerResolve=null,delete _flutter.loader.didCreateEngineInitializer),typeof this._onEntrypointLoaded=="function"&&this._onEntrypointLoaded(e)}_loadJSEntrypoint(e,s,t){let r=typeof s=="function";if(!this._scriptLoaded){this._scriptLoaded=!0;let i=this._createScriptTag(e,t);if(r)console.debug("Injecting <script> tag. Using callback."),this._onEntrypointLoaded=s,document.head.append(i);else return new Promise((o,c)=>{console.debug("Injecting <script> tag. Using Promises. Use the callback approach instead!"),this._didCreateEngineInitializerResolve=o,i.addEventListener("error",c),document.head.append(i)})}}async _loadWasmEntrypoint(e,s,t,r){if(!this._scriptLoaded){this._scriptLoaded=!0,this._onEntrypointLoaded=r;let{mainWasmPath:i,jsSupportRuntimePath:o}=e,c=m(t,i),a=m(t,o);this._ttPolicy!=null&&(a=this._ttPolicy.createScriptURL(a));let p=(await import(a)).compileStreaming(fetch(c)),d;e.renderer==="skwasm"?d=(async()=>{let u=await s.skwasm;return window._flutter_skwasmInstance=u,{skwasm:u.wasmExports,skwasmWrapper:u,ffi:{memory:u.wasmMemory}}})():d=Promise.resolve({}),await(await(await p).instantiate(await d)).invokeMain()}}_createScriptTag(e,s){let t=document.createElement("script");t.type="application/javascript",s&&(t.nonce=s);let r=e;return this._ttPolicy!=null&&(r=this._ttPolicy.createScriptURL(e)),t.src=r,t}};async function E(n,e,s){if(e<0)return n;let t,r=new Promise((i,o)=>{t=setTimeout(()=>{o(new Error(`${s} took more than ${e}ms to resolve. Moving on.`,{cause:E}))},e)});return Promise.race([n,r]).finally(()=>{clearTimeout(t)})}var v=class{setTrustedTypesPolicy(e){this._ttPolicy=e}loadServiceWorker(e){if(!e||!("serviceWorker"in navigator))return Promise.resolve();let s=()=>{console.warn(`Loading the service worker using Flutter bootstrap is deprecated and will stop working in a future release.
+For more details, see: https://github.com/flutter/flutter/issues/156910`)},t=()=>{let{serviceWorkerVersion:r,serviceWorkerUrl:i=m(`flutter_service_worker.js?v=${r}`),timeoutMillis:o=4e3}=e,c=i;this._ttPolicy!=null&&(c=this._ttPolicy.createScriptURL(c));let a=navigator.serviceWorker.register(c).then(l=>this._getNewServiceWorker(l,r)).then(this._waitForServiceWorkerActivation);return E(a,o,"prepareServiceWorker")};return e.serviceWorkerUrl!=null?(s(),t()):navigator.serviceWorker.getRegistration().then(r=>r?t():Promise.resolve())}async _getNewServiceWorker(e,s){if(!e.active&&(e.installing||e.waiting))return console.debug("Installing/Activating first service worker."),e.installing||e.waiting;if(e.active.scriptURL.endsWith(s))return console.debug("Loading from existing service worker."),e.active;{let t=await e.update();return console.debug("Updating service worker."),t.installing||t.waiting||t.active}}async _waitForServiceWorkerActivation(e){if(!e||e.state==="activated")if(e){console.debug("Service worker already active.");return}else throw new Error("Cannot activate a null service worker!");return new Promise((s,t)=>{e.addEventListener("statechange",()=>{e.state==="activated"&&(console.debug("Activated new service worker."),s())})})}};var y=class{constructor(e,s="flutter-js"){let t=e||[/\.js$/,/\.mjs$/];window.trustedTypes&&(this.policy=trustedTypes.createPolicy(s,{createScriptURL:function(r){if(r.startsWith("blob:"))return r;let i=new URL(r,window.location),o=i.pathname.split("/").pop();if(t.some(a=>a.test(o)))return i.toString();console.error("URL rejected by TrustedTypes policy",s,":",r,"(download prevented)")}}))}};var b=(n,e)=>{let s=window._flutter?.buildConfig?.wasmHashes,t=s?.[e];if(!t&&e.includes("/")){let a=e.split("/").pop();t=s?.[a]}let r="crossOriginStorage"in navigator&&"requestFileHandles"in navigator.crossOriginStorage;r&&console.log("Cross-Origin Storage is supported. See https://wicg.github.io/cross-origin-storage/ for more details.");let i=async a=>{let l={algorithm:"SHA-256",value:a};try{let[p]=await navigator.crossOriginStorage.requestFileHandles([l]),d=await p.getFile();return new Response(d,{headers:{"Content-Type":"application/wasm"}})}catch(p){p.name==="NotAllowedError"?console.warn(`Not allowed to retrieve ${e} (hash: ${a}).`):p.name!=="NotFoundError"&&console.warn(`Unexpected error during retrieval of ${e} (hash: ${a}).`,p)}},o=async()=>{if(r&&t){let l=await i(t);if(l)return l}let a=await fetch(n);if(r&&t&&a.ok){let l={algorithm:"SHA-256",value:t},p=a.clone();(async()=>{try{let d=await p.blob(),[h]=await navigator.crossOriginStorage.requestFileHandles([l],{create:!0}),w=await h.createWritable();await w.write(d),await w.close()}catch(d){console.warn(`Error storing ${e} (hash: ${t}):`,d)}})()}return a},c=WebAssembly.compileStreaming(o());return(a,l)=>((async()=>{let p=await c,d=await WebAssembly.instantiate(p,a);l(d,p)})(),{})};var I=(n,e,s,t)=>(window.flutterCanvasKitLoaded=(async()=>{if(window.flutterCanvasKit)return window.flutterCanvasKit;let r=s.hasChromiumBreakIterators&&s.hasImageCodecs;if(!r&&e.canvasKitVariant=="chromium")throw"Chromium CanvasKit variant specifically requested, but unsupported in this browser";let i=r&&e.canvasKitVariant!=="full",o=i&&e.preferWebParagraph&&s.hasTextCluster,c=t;o?c=m(c,"webparagraph"):i&&(c=m(c,"chromium"));let a=m(c,"canvaskit.js");n.flutterTT.policy&&(a=n.flutterTT.policy.createScriptURL(a));let l="canvaskit.wasm";o?l="webparagraph/canvaskit.wasm":i&&(l="chromium/canvaskit.wasm");let p=b(m(c,"canvaskit.wasm"),l),d=await import(a);return window.flutterCanvasKit=await d.default({instantiateWasm:p}),window.flutterCanvasKit})(),window.flutterCanvasKitLoaded);var U=async(n,e,s,t)=>{let i=!s.hasImageCodecs||!s.hasChromiumBreakIterators?"skwasm_heavy":e.enableWimp?"wimp":"skwasm",o=m(t,`${i}.js`),c=o;n.flutterTT.policy&&(c=n.flutterTT.policy.createScriptURL(c));let a=b(m(t,`${i}.wasm`),`${i}.wasm`),l=await import(c);return!s.crossOriginIsolated&&!e.forceSingleThreadedSkwasm&&!e.suppressMultithreadingWarning&&console.warn(`Flutter Web: Skwasm uses multi-threading and web workers for better performance, but your page needs to be cross-origin isolated to support multi-threading. Skwasm will run in single-threaded mode.
+To enable multithreading, serve your app with these HTTP response headers:
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+See https://web.dev/articles/coop-coep for guidance.
+To silence this warning, set \`suppressMultithreadingWarning: true\` in your Flutter configuration.`),await l.default({skwasmSingleThreaded:e.enableWimp||!s.crossOriginIsolated||s.isChromeExtension||e.forceSingleThreadedSkwasm,instantiateWasm:a,locateFile:(p,d)=>p.endsWith(".ww.js")?URL.createObjectURL(new Blob([`
+"use strict";
+
+let eventListener;
+eventListener = (message) => {
+    const pendingMessages = [];
+    const data = message.data;
+    data["instantiateWasm"] = (info,receiveInstance) => {
+        const instance = new WebAssembly.Instance(data["wasm"], info);
+        return receiveInstance(instance, data["wasm"])
+    };
+    import(data.js).then(async (skwasm) => {
+        await skwasm.default(data);
+
+        removeEventListener("message", eventListener);
+        for (const message of pendingMessages) {
+            dispatchEvent(message);
+        }
+    });
+    removeEventListener("message", eventListener);
+    eventListener = (message) => {
+
+        pendingMessages.push(message);
+    };
+
+    addEventListener("message", eventListener);
+};
+addEventListener("message", eventListener);
+`],{type:"application/javascript"})):m(t,p),mainScriptUrlOrBlob:o})};var P=f.supportsWasmGC,k=class{async loadEntrypoint(e){let{serviceWorker:s,...t}=e||{},r=new y,i=new v;i.setTrustedTypesPolicy(r.policy),await i.loadServiceWorker(s).catch(c=>{console.warn("Exception while loading service worker:",c)});let o=new g;return o.setTrustedTypesPolicy(r.policy),this.didCreateEngineInitializer=o.didCreateEngineInitializer.bind(o),o.loadEntrypoint(t)}async load({serviceWorkerSettings:e,onEntrypointLoaded:s,nonce:t,config:r}={}){r??={};let i=_flutter.buildConfig;if(!i)throw"FlutterLoader.load requires _flutter.buildConfig to be set";let o=r.wasmAllowList?.[f.browserEngine]??C[f.browserEngine],c=u=>{switch(u){case"skwasm":return P?f.webGLVersion>0?o?null:`Skwasm is disabled by your wasmAllowList configuration for browser engine "${f.browserEngine}".`:"Skwasm requires WebGL support; this browser does not provide it.":"Skwasm requires WasmGC support; this browser does not implement it yet.";default:return null}},a=u=>u.compileTarget==="dart2wasm"&&!P?"dart2wasm requires WasmGC support; this browser does not implement it yet.":r.renderer&&r.renderer!=u.renderer?`The application is configured to use the "${r.renderer}" renderer; this build targets "${u.renderer}".`:c(u.renderer),l,p=[];for(let u of i.builds){let S=a(u);if(S===null){l=u;break}p.push({candidate:u,reason:S})}if(r.verboseBuildSelection)for(let u of p)console.warn(`Flutter Web: build ${u.candidate.compileTarget}/${u.candidate.renderer} was skipped: ${u.reason}`);if(!l)throw console.warn("Flutter Web: no compatible build found for this browser."+(r.verboseBuildSelection?"":" Set `verboseBuildSelection: true` in your Flutter configuration to see why each candidate was rejected.")),new Error("FlutterLoader could not find a build compatible with configuration and environment.");let d={};d.flutterTT=new y,e&&(d.serviceWorkerLoader=new v,d.serviceWorkerLoader.setTrustedTypesPolicy(d.flutterTT.policy),await d.serviceWorkerLoader.loadServiceWorker(e).catch(u=>{console.warn("Exception while loading service worker:",u)}));let h=_(r,i);l.renderer==="canvaskit"?d.canvasKit=I(d,r,f,h):l.renderer==="skwasm"&&(d.skwasm=U(d,r,f,h));let w=new g;return w.setTrustedTypesPolicy(d.flutterTT.policy),this.didCreateEngineInitializer=w.didCreateEngineInitializer.bind(w),w.load(l,d,r,t,s)}};window._flutter||(window._flutter={});window._flutter.loader||(window._flutter.loader=new k);})();
+//# sourceMappingURL=flutter.js.map
+
+    if (!window._flutter) {
+  window._flutter = {};
+}
+_flutter.buildConfig = {"engineRevision":"cf636b1dfb818dd6a3ff16e390e93b1a036969c8","wasmHashes":{"webparagraph/canvaskit.wasm":"0ce1b05082efdc8529550e8a01f6ff0593972d55525035010e26f5600aa9f254","canvaskit.wasm":"fbed517a43e82452404446683f00f2e876d835aed84410695759e67b6bb01cd3","wimp.wasm":"e924eaafd801d41e017d178f3fd5cf8a417f641fe35c9ed34a4e1d7582283e0c","skwasm.wasm":"e540fd5e8303b7b68ec2718cb49e9c421f8ade3075b15e02a7059a62654df9a1","skwasm_heavy.wasm":"565f5cc1cca6ab120f11934b105f01fec4b58b480c82e0889dca93af8e6f8635","chromium/canvaskit.wasm":"ae8ff1d858140f7b1300ced3fa89fb8c9dce0a400a0f4f1e11f6dcfb3315fdcf"},"builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.f93b281374ac7381.dart.js"},{}],"useLocalCanvasKit":true};
+
+    function __smStartFlutter() {
+      _flutter.loader.load({
+        onEntrypointLoaded: async function(engineInitializer) {
+          try { __smStage('engine'); } catch (e) {}
+          const app = await engineInitializer.initializeEngine();
+          try { __smStage('run'); } catch (e) {}
+          await app.runApp();
+          const s = document.getElementById('splash');
+          if (s) s.remove();
+          try { navigator.serviceWorker.ready.then(function (r) { if (r && r.active) r.active.postMessage({ type: 'smx-ready' }); }).catch(function () {}); } catch (e) {}
+        },
+      });
+    }
+  </script>
+<script>
+window.__smWm = {
+  stack: [],
+  el: null,
+  _render() {
+    if (this.el) { this.el.remove(); this.el = null; }
+    const label = this.stack[this.stack.length - 1];
+    if (!label) return;
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483000;overflow:hidden;';
+    const tile = document.createElement('div');
+    tile.style.cssText = 'position:absolute;left:-60%;top:-60%;width:220%;height:220%;transform:rotate(-20deg);display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;';
+    for (let i = 0; i < 48; i++) {
+      const s = document.createElement('span');
+      s.textContent = label;
+      s.style.cssText = 'color:rgba(255,255,255,0.10);font:700 15px sans-serif;margin:55px 85px;white-space:nowrap;text-shadow:0 0 2px rgba(0,0,0,0.25);';
+      tile.appendChild(s);
+    }
+    d.appendChild(tile);
+    document.body.appendChild(d);
+    this.el = d;
+  },
+  push(label) { this.stack.push(label); this._render(); },
+  pop(label) { const i = this.stack.lastIndexOf(label); if (i >= 0) this.stack.splice(i, 1); this._render(); }
+};
+</script>
+
+<script>
+/* ===== شاشة تحميل حقيقية: نسبة مئوية من البايتات اللي وصلت فعلًا ===== */
+(function () {
+  var MAIN = 'main.f93b281374ac7381.dart.js';
+  var MAIN_BYTES = 14580128;      // حجم main.dart.js بعد فك الضغط
+  var FALLBACK_BYTES = 14572939;
+  var EST_COMPRESSED = 3700000;         // brotli size of main.dart.js (measured on the live site)
+  var started = Date.now();
+  var got = 0, total = EST_COMPRESSED, failed = false, running = false, shown = 0;
+  var bar = document.getElementById('smBar');
+  var pct = document.getElementById('smPct');
+  var msg = document.getElementById('smMsg');
+  var btn = document.getElementById('smRetry');
+  var PHASE = 'download';               // download -> engine -> run
+
+  function mb(b) { return (b / 1048576).toFixed(1); }
+  function paint() {
+    var p;
+    if (PHASE === 'download') p = Math.min(70, Math.round(got / total * 70));
+    else if (PHASE === 'engine') p = 78;
+    else p = 92;
+    if (p < shown) p = shown; else shown = p;   // الشريط ميرجعش لورا
+    if (bar) bar.style.width = p + '%';
+    if (pct) pct.textContent = p + '%';
+    if (msg) {
+      if (failed) {
+        msg.textContent = 'التحميل وقف. اتأكد من النت واضغط «حاول تاني».';
+      } else if (PHASE === 'download') {
+        var secs = Math.round((Date.now() - started) / 1000);
+        if (secs > 20) msg.textContent = 'النت بطيء شوية — سيب الصفحة مفتوحة، إحنا بنكمّل (' + secs + ' ثانية)';
+        else msg.textContent = 'بنحمّل التطبيق… ' + secs + ' ثانية';
+      } else if (PHASE === 'engine') {
+        msg.textContent = 'بنجهّز التطبيق…';
+      } else {
+        msg.textContent = 'آخر خطوة…';
+      }
+    }
+    if (btn) btn.hidden = !failed;
+  }
+  window.__smStage = function (s) { PHASE = s; paint(); };
+  setInterval(paint, 500);
+
+  function fatal(e) {
+    failed = true; paint();
+    try { console.warn('[smx] boot failed', e && e.message ? e.message : e); } catch (_) {}
+  }
+
+  function prefetch() {
+    return fetch(MAIN, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      /* المقام = البايتات الواصلة على السلك (المضغوطة)، مش حجم الملف بعد فك الضغط */
+      var cl = parseInt(r.headers.get('content-length') || '0', 10);
+      if (cl > 0) total = cl;
+      if (!r.body || !r.body.getReader) { got = total; paint(); return; }
+      var rd = r.body.getReader();
+      return (function pump() {
+        return rd.read().then(function (s) {
+          if (s.done) { got = total; paint(); return; }
+          got += s.value.length;
+          if (got > total) total = got;
+          paint();
+          return pump();
+        });
+      })();
+    });
+  }
+
+  function boot() {
+    if (running) return;
+    running = true; failed = false; got = 0; shown = 0; total = EST_COMPRESSED; PHASE = 'download'; paint();
+    prefetch().catch(function (e) {
+      /* لو التحميل المسبق فشل، بنكمّل بالطريقة العادية بدل ما نعلّق المستخدم */
+      try { console.warn('[smx] prefetch failed, continuing', e && e.message); } catch (_) {}
+      got = total;
+    }).then(function () {
+      try { __smStartFlutter(); } catch (e) { fatal(e); }
+    });
+  }
+  window.__smRetry = boot;
+
+  /* لو التطبيق ما ظهرش بعد 60 ثانية من التحميل الكامل، نظهر زرار المحاولة */
+  setTimeout(function () {
+    if (document.getElementById('splash') && PHASE !== 'download') { failed = true; paint(); }
+  }, 60000);
+  setTimeout(function () {
+    if (document.getElementById('splash') && PHASE === 'download' && got === 0) { failed = true; paint(); }
+  }, 45000);
+
+  /* شبكة الأمان: لو runApp اتأخر أو فشل، بنقول للـSW يبدأ برضه بعد 45 ثانية */
+  setTimeout(function () {
+    try { navigator.serviceWorker.ready.then(function (r) { if (r && r.active) r.active.postMessage({ type: 'smx-ready' }); }).catch(function () {}); } catch (e) {}
+  }, 45000);
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+<script id="smAdJs">
+/* ===== كارت إعلان: يظهر بعد اختفاء شاشة التحميل، من Firestore، ويفشل بهدوء ===== */
+(function () {
+  var DOC = 'https://firestore.googleapis.com/v1/projects/smartech-academy-391d2/databases/(default)/documents/config_public/home?key=AIzaSyAwJpINiwnOaG7x5oroMMcRnXC7RvBOcgE';
+  var WA = 'https://wa.me/201201744311';
+  var MAXWAIT = 8000;
+  var NETCAP = 2000;
+  var t0 = Date.now(), shown = false, back = null, timer = null, prevHtml = null, prevBody = null;
+
+  function v(x) {
+    if (!x) return null;
+    if (x.stringValue !== undefined) return x.stringValue;
+    if (x.booleanValue !== undefined) return x.booleanValue;
+    if (x.integerValue !== undefined) return Number(x.integerValue);
+    if (x.doubleValue !== undefined) return Number(x.doubleValue);
+    if (x.timestampValue !== undefined) return Date.parse(x.timestampValue);
+    if (x.nullValue !== undefined) return null;
+    if (x.arrayValue !== undefined) { var a = [], i, r = (x.arrayValue.values || []); for (i = 0; i < r.length; i++) a.push(v(r[i])); return a; }
+    if (x.mapValue !== undefined) { var o = {}, f = x.mapValue.fields || {}, k; for (k in f) if (f.hasOwnProperty(k)) o[k] = v(f[k]); return o; }
+    return null;
+  }
+
+  function imgUrl(u) {
+    if (typeof u !== 'string' || !u) return '';
+    var FB = 'https://smartech-academy-391d2.web.app/';
+    if (u.indexOf(FB) === 0 && location.origin !== 'https://smartech-academy-391d2.web.app') {
+      return location.origin + '/' + u.slice(FB.length);
+    }
+    return u;
+  }
+
+  function pick(ads) {
+    var now = Date.now(), ok = [], i, a, im;
+    if (!ads || !ads.length) return null;
+    for (i = 0; i < ads.length; i++) {
+      a = ads[i];
+      if (!a || typeof a !== 'object') continue;
+      if (a.enabled === false) continue;
+      if (a.startsAt && a.startsAt > now) continue;
+      if (a.endsAt && a.endsAt < now) continue;
+      if (typeof a.title !== 'string' || !a.title.replace(/\s+/g, ' ').trim()) continue;
+      im = imgUrl(a.imageUrl);
+      if (!/^https:\/\//i.test(im)) continue;
+      ok.push({ t: a.title.replace(/\s+/g, ' ').trim(), img: im, p: a.placement === 'banner' ? 0 : 1 });
+    }
+    if (!ok.length) return null;
+    var best = 9, j;
+    for (j = 0; j < ok.length; j++) if (ok[j].p < best) best = ok[j].p;
+    var top = [];
+    for (j = 0; j < ok.length; j++) if (ok[j].p === best) top.push(ok[j]);
+    return top[Math.floor(Math.random() * top.length)];
+  }
+
+  function lock(on) {
+    try {
+      var h = document.documentElement, b = document.body;
+      if (on) {
+        if (prevHtml === null) { prevHtml = h.style.overflow; prevBody = b.style.overflow; }
+        h.style.overflow = 'hidden'; b.style.overflow = 'hidden';
+      } else if (prevHtml !== null) {
+        h.style.overflow = prevHtml; b.style.overflow = prevBody;
+        prevHtml = null; prevBody = null;
+      }
+    } catch (e) {}
+  }
+  function block(e) { e.preventDefault(); e.stopPropagation(); }
+
+  function close() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (!back) return;
+    try { document.removeEventListener('keydown', onKey, true); } catch (e) {}
+    try { back.parentNode.removeChild(back); } catch (e) {}
+    back = null; lock(false);
+  }
+  function onKey(e) { if (e.key === 'Escape' || e.keyCode === 27) { e.preventDefault(); close(); } }
+
+  function render(ad) {
+    back = document.createElement('div');
+    back.id = 'smAdBack';
+    back.setAttribute('role', 'dialog');
+    back.setAttribute('aria-modal', 'true');
+    back.setAttribute('aria-label', 'إعلان');
+
+    var card = document.createElement('div'); card.id = 'smAdCard';
+    var wrap = document.createElement('div'); wrap.className = 'sm-ad-imgwrap';
+
+    var img = document.createElement('img');
+    img.alt = ''; img.decoding = 'async';
+    img.addEventListener('error', close);
+    img.src = ad.img;
+
+    var x = document.createElement('button');
+    x.type = 'button'; x.className = 'sm-ad-x';
+    x.setAttribute('aria-label', 'إغلاق الإعلان');
+    x.textContent = '\u00d7';
+    x.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); close(); });
+
+    wrap.appendChild(img); wrap.appendChild(x);
+
+    var body = document.createElement('div'); body.className = 'sm-ad-body';
+    var p = document.createElement('p'); p.className = 'sm-ad-text';
+    p.textContent = ad.t;
+
+    var a = document.createElement('a');
+    a.className = 'sm-ad-btn'; a.href = WA; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    var sp = document.createElement('span'); sp.textContent = 'عرض التفاصيل';
+    a.appendChild(sp);
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', '#fff'); svg.setAttribute('stroke-width', '2.4');
+    svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    var p1 = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p1.setAttribute('d', 'M7 17 17 7');
+    var p2 = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p2.setAttribute('d', 'M9 7h8v8');
+    svg.appendChild(p1); svg.appendChild(p2);
+    a.appendChild(svg);
+
+    body.appendChild(p); body.appendChild(a);
+    card.appendChild(wrap); card.appendChild(body);
+    back.appendChild(card);
+    back.addEventListener('wheel', block, { passive: false });
+    back.addEventListener('touchmove', block, { passive: false });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(back);
+    lock(true);
+  }
+
+  function onHome() {
+    var p = location.pathname, q = location.search || '';
+    return (p === '/' || p === '/index.html') && !/[?&]lab=/.test(q) && p.indexOf('/labs/') !== 0;
+  }
+
+  function show() {
+    if (shown || back) return;
+    if (!onHome()) return;
+    if (Date.now() - t0 > MAXWAIT) return;
+    shown = true;
+    var ctl = null;
+    try { ctl = new AbortController(); } catch (e) {}
+    timer = setTimeout(function () {
+      timer = null;
+      try { if (ctl) ctl.abort(); } catch (e) {}
+    }, NETCAP);
+    var opts = { cache: 'no-store', credentials: 'omit' };
+    if (ctl) opts.signal = ctl.signal;
+    fetch(DOC, opts).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      if (timer) { clearTimeout(timer); timer = null; }
+      var doc = v({ mapValue: { fields: (j && j.fields) || {} } });
+      var ad = pick(doc && doc.ads);
+      if (ad) render(ad);
+    }).catch(function () {
+      if (timer) { clearTimeout(timer); timer = null; }
+    });
+  }
+
+  /* الإشارة الموجودة أصلاً: #splash بيتشال بعد ما التطبيق يقوم (ونفس اللحظة بيتبعت smx-ready) */
+  function afterSplash() {
+    setTimeout(show, 250);
+  }
+  function watchSplash() {
+    var s = document.getElementById('splash');
+    if (!s) { afterSplash(); return; }
+    var mo = new MutationObserver(function () {
+      if (!document.getElementById('splash')) { mo.disconnect(); afterSplash(); }
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  window.__smAdShow = show;
+  window.__smAdClose = close;
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchSplash);
+  else watchSplash();
+})();
+</script>
+</body>
+</html>
