@@ -50,6 +50,16 @@ jobs:
           else
             echo "no test/exam_grading_test.dart on this ref - skipping"
           fi
+      - name: login + content load tests
+        run: |
+          for f in test/login_wait_test.dart test/content_load_state_test.dart; do
+            if [ -f "$f" ]; then
+              echo "== $f"
+              flutter test "$f" 2>&1 | tee /tmp/$(basename "$f").log
+            else
+              echo "no $f on this ref - skipping"
+            fi
+          done
       - name: Build web
         run: |
           set -o pipefail
