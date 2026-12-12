@@ -49,6 +49,8 @@ jobs:
               parts = p.split('/')
               if len(parts) > 4: withvid.add(parts[3])
           print('LABS_WITH_VIDEO %d' % len(withvid))
+          print('LABSPAGES ' + ' '.join(sorted(set(p.split('/')[2] for p in labs_pages))))
+          print('MP4FILES ' + ' '.join(sorted(mp4)))
           print('VIDEO_SLUGS ' + ','.join(sorted(withvid)))
           print('deep_icons_paths %d' % len(deep))
           print('media_ict        %d' % len([p for p in media if p.startswith('/media/ict/')]))
