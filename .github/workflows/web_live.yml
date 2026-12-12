@@ -74,7 +74,8 @@ jobs:
             test/news_time_ago_test.dart \
             test/cloud_sync_decisions_test.dart \
             test/login_form_error_test.dart \
-            test/role_fail_closed_test.dart ; do
+            test/role_fail_closed_test.dart \
+            test/public_json_test.dart ; do
             if [ -f "$f" ]; then
               echo "== $f"
               if flutter test "$f" > "/tmp/$(basename "$f").log" 2>&1; then
