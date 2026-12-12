@@ -1,0 +1,58 @@
+name: labs inventory (read only)
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: 'pages project (default PROD)'
+        default: smartech-academy
+jobs:
+  inv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: inventory from Cloudflare API (no upload, no writes)
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ inputs.project }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          tok = os.environ['CF_TOKEN']; acct = os.environ['CF_ACCT']; pr = os.environ['PROJECT']
+          def api(u):
+              return json.loads(urllib.request.urlopen(
+                  urllib.request.Request(u, headers={'Authorization': 'Bearer ' + tok}), timeout=120).read())
+          base = 'https://api.cloudflare.com/client/v4/accounts/%s/pages/projects/%s' % (acct, pr)
+          dep = api(base + '/deployments?per_page=1')['result'][0]
+          files = api('%s/deployments/%s' % (base, dep['id']))['result']['files']
+          labs = [p for p in files if p == '/labs' or p.startswith('/labs/')]
+          labs_pages = [p for p in labs if p.endswith('/index.html')]
+          tpl = [p for p in files if '${' in p]
+          deep = [p for p in files if 'icons/icons/icons/' in p]
+          media = [p for p in files if p.startswith('/media/')]
+          app = [p for p in files if not p.startswith('/labs/')]
+          print('INVENTORY project=%s deployment=%s' % (pr, dep['short_id']))
+          print('files_total      %d' % len(files))
+          print('labs_files       %d' % len(labs))
+          print('labs_pages       %d' % len(labs_pages))
+          print('app_files        %d' % len(app))
+          print('media_files      %d' % len(media))
+          print('template_paths   %d' % len(tpl))
+          mp4 = [p for p in files if p.lower().endswith('.mp4')]
+          media_labs = [p for p in media if p.startswith('/media/labs/')]
+          mp4_labs = [p for p in mp4 if p.startswith('/media/labs/')]
+          print('mp4_total        %d' % len(mp4))
+          print('mp4_labs         %d' % len(mp4_labs))
+          print('media_labs_files %d' % len(media_labs))
+          withvid = set()
+          for p in mp4_labs:
+              parts = p.split('/')
+              if len(parts) > 4: withvid.add(parts[3])
+          print('LABS_WITH_VIDEO %d' % len(withvid))
+          print('VIDEO_SLUGS ' + ','.join(sorted(withvid)))
+          print('deep_icons_paths %d' % len(deep))
+          print('media_ict        %d' % len([p for p in media if p.startswith('/media/ict/')]))
+          print('sample_labs', labs[:3])
+          print('sample_tpl', tpl[:2])
+          print('sample_deep', deep[:2])
+          PY
