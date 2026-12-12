@@ -1,0 +1,332 @@
+name: web live overlay deploy
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        default: rel1431
+      project:
+        default: smartech-academy-test
+      execute:
+        description: 'true = ينشر فعلاً | false = فحص وطباعة بس'
+        default: 'false'
+      exclude:
+        description: 'مسارات (مفصولة بفاصلة) تتشال من build/web قبل النشر'
+        default: ''
+      only_labs:
+        description: 'سلاگات معامل (مفصولة بفاصلة) — إجباري لما project = smartech-academy-3'
+        default: ''
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: only_labs guard
+        env:
+          PROJECT: ${{ inputs.project }}
+          ONLY_LABS: ${{ inputs.only_labs }}
+          EXECUTE: ${{ inputs.execute }}
+        run: |
+          if [ "$PROJECT" = "smartech-academy-3" ] && [ -z "$(echo $ONLY_LABS | tr -d ' ,')" ] && [ "$EXECUTE" = "true" ]; then
+            echo "::error::only_labs is required when project=smartech-academy-3 and execute=true — refusing to deploy the whole site"
+            exit 1
+          fi
+          echo "only_labs guard ok | project=$PROJECT only_labs=$ONLY_LABS"
+      - uses: actions/checkout@v4
+        with:
+          repository: mohamedessssa93/smartech-apk-build
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.8'
+      - name: split tahdir lesson files
+        run: python3 tools/split_tahdir_lessons.py
+      - run: flutter pub get
+      - name: exam grading tests
+        run: |
+          if [ -f test/exam_grading_test.dart ]; then
+            flutter test test/exam_grading_test.dart 2>&1 | tee /tmp/exam_test.log
+          else
+            echo "no test/exam_grading_test.dart on this ref - skipping"
+          fi
+      - name: login + content load tests
+        run: |
+          for f in test/login_wait_test.dart test/content_load_state_test.dart; do
+            if [ -f "$f" ]; then
+              echo "== $f"
+              flutter test "$f" 2>&1 | tee /tmp/$(basename "$f").log
+            else
+              echo "no $f on this ref - skipping"
+            fi
+          done
+      - name: extra test suites (non-blocking)
+        run: |
+          set +e
+          FAILED=""
+          for f in \
+            test/exam_draft_model_test.dart \
+            test/game_curriculum_validation_test.dart \
+            test/tahdir_access_test.dart \
+            test/exam_grade_allocate_test.dart \
+            test/exam_scoring_policy_test.dart \
+            test/exp_rank_test.dart \
+            test/news_time_ago_test.dart \
+            test/cloud_sync_decisions_test.dart \
+            test/login_form_error_test.dart \
+            test/role_fail_closed_test.dart ; do
+            if [ -f "$f" ]; then
+              echo "== $f"
+              if flutter test "$f" > "/tmp/$(basename "$f").log" 2>&1; then
+                echo "PASS $f"
+              else
+                FAILED="$FAILED $f"
+                echo "::warning::test failed (non-blocking): $f"
+                tail -20 "/tmp/$(basename "$f").log"
+              fi
+            else
+              echo "no $f on this ref - skipping"
+            fi
+          done
+          if [ -n "$FAILED" ]; then
+            echo "::warning::failed suites:$FAILED"
+          else
+            echo "all extra suites passed"
+          fi
+          exit 0
+      - name: Build web
+        run: |
+          set -o pipefail
+          flutter build web --release --no-web-resources-cdn 2>&1 | tee /tmp/web.log
+          test -f build/web/index.html
+      - name: overlay site files (labs + sw.js)
+        run: |
+          cp -r assets/site_overlay/. build/web/
+          test -f build/web/sw.js
+          if [ -n "${{ inputs.exclude }}" ]; then
+            IFS=',' read -ra EX <<< "${{ inputs.exclude }}"
+            for p in "${EX[@]}"; do
+              p="$(echo "$p" | xargs)"
+              [ -z "$p" ] && continue
+              echo "excluding $p"
+              rm -rf "build/web/$p"
+            done
+          fi
+          ls build/web/labs | head -20
+      - name: copy tahdir lesson packs into web build
+        run: |
+          for d in tahdir_questions tahdir_sources; do
+            if [ -d "assets/$d/lessons" ]; then
+              mkdir -p "build/web/assets/assets/$d/lessons"
+              cp -r "assets/$d/lessons/." "build/web/assets/assets/$d/lessons/"
+              echo "$d: $(find "build/web/assets/assets/$d/lessons" -type f | wc -l) files"
+            else
+              echo "::error::$d/lessons missing - run split_tahdir_lessons.py first"; exit 1
+            fi
+          done
+      - name: firebase local + bundle name + sw manifest
+        run: |
+          sed -i 's#https://www.gstatic.com/firebasejs/#/vendor/firebase/#g' build/web/main.dart.js
+          if grep -q 'gstatic.com/firebasejs' build/web/main.dart.js; then echo "::error::firebase still gstatic"; exit 1; fi
+          H=$(md5sum build/web/main.dart.js | cut -c1-16)
+          BUNDLE=main.$H.dart.js
+          mv build/web/main.dart.js "build/web/$BUNDLE"
+          sed -i "s|main\.dart\.js|$BUNDLE|g" build/web/index.html build/web/flutter_bootstrap.js
+          python3 tools/gen_sw_manifest.py build/web
+          test -f build/web/sw-manifest.json
+          echo "BUNDLE=$BUNDLE" >> $GITHUB_ENV
+      - name: real loading screen in index.html
+        run: |
+          if [ -f tools/deploy/patch_index.py ]; then
+            python3 tools/deploy/patch_index.py build/web
+            grep -q '__smStage' build/web/index.html
+            grep -q 'smx-ready' build/web/index.html
+          else
+            echo "no tools/deploy/patch_index.py on this ref - old build, skipping"
+          fi
+      - name: version.json
+        run: python3 tools/deploy/gen_version_json.py build/web && cat build/web/version.json
+      - name: download the live production site
+        if: inputs.only_labs == ''
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,concurrent.futures,urllib.parse,sys
+          tok=os.environ['CF_TOKEN']; acct=os.environ['CF_ACCT']
+          def api(u):
+              r=urllib.request.Request(u,headers={'Authorization':'Bearer '+tok})
+              return json.loads(urllib.request.urlopen(r,timeout=120).read())
+          base=f'https://api.cloudflare.com/client/v4/accounts/{acct}/pages/projects/smartech-academy'
+          d=api(base+'/deployments?per_page=1')['result'][0]
+          files=api(f'{base}/deployments/{d["id"]}')['result']['files']
+          json.dump(files,open('/tmp/live_files.json','w'))
+          print('live deployment',d['short_id'],'files',len(files))
+          def one(p):
+              for _ in range(4):
+                  try:
+                      r=urllib.request.Request('https://smartech-academy.pages.dev'+urllib.parse.quote(p),headers={'User-Agent':'Mozilla/5.0'})
+                      with urllib.request.urlopen(r,timeout=90) as resp:
+                          b=resp.read()
+                          if resp.status!=200: raise RuntimeError('status %s'%resp.status)
+                      out='/tmp/site'+p
+                      os.makedirs(os.path.dirname(out),exist_ok=True)
+                      open(out,'wb').write(b); return None
+                  except Exception as e: err=f'{p} {e}'
+              return err
+          errs=[]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
+              for r in ex.map(one,list(files)):
+                  if r: errs.append(r)
+          print('downloaded',len(files)-len(errs),'of',len(files),'errors',len(errs))
+          if errs: print(errs[:10]); sys.exit(1)
+          PY
+      - name: overlay the new build
+        run: |
+          python3 - <<'PY'
+          import os,shutil,json
+          n=0
+          for dirpath,_,fnames in os.walk('build/web'):
+              for fn in fnames:
+                  src=os.path.join(dirpath,fn)
+                  rel=os.path.relpath(src,'build/web')
+                  dst=os.path.join('/tmp/site',rel)
+                  os.makedirs(os.path.dirname(dst),exist_ok=True)
+                  shutil.copyfile(src,dst); n+=1
+          print('overlaid',n,'files from build/web')
+          PY
+      - name: only_labs reference check + prune
+        if: inputs.only_labs != ''
+        env:
+          ONLY_LABS: ${{ inputs.only_labs }}
+        run: |
+          python3 - <<'PY'
+          import os,re,sys,shutil
+          keep=[s.strip() for s in os.environ['ONLY_LABS'].split(',') if s.strip()]
+          root='/tmp/site/labs'
+          print('only_labs:',keep)
+          missing=[s for s in keep if not os.path.isdir(os.path.join(root,s))]
+          if missing:
+              print('::error::only_labs slugs missing from the build:',missing); sys.exit(1)
+          ref=re.compile(r'''(?:src|href|poster|data-src)\s*=\s*["']([^"']+)["']|["'](/[^"'\s]+\.(?:js|css|png|jpg|jpeg|webp|svg|mp3|mp4|json|woff2?|ttf))["']''')
+          site='/tmp/site'
+          shared=set(); sim=[]
+          for s in keep:
+              base=os.path.join(root,s)
+              for dp,_,fns in os.walk(base):
+                  for fn in fns:
+                      if not fn.lower().endswith(('.html','.js','.css')): continue
+                      fp=os.path.join(dp,fn)
+                      try: txt=open(fp,encoding='utf-8',errors='ignore').read()
+                      except Exception: continue
+                      for m in ref.finditer(txt):
+                          u=m.group(1) or m.group(2) or ''
+                          if not u or u.startswith(('#','data:','mailto:','tel:','javascript:')): continue
+                          if u.startswith(('http://','https://','//')): continue
+                          if not (u.startswith('/') or u.startswith('../')): continue
+                          if u.startswith('/'):
+                              real=os.path.join(site,u.lstrip('/'))
+                          else:
+                              real=os.path.normpath(os.path.join(dp,u))
+                          if os.path.exists(real):
+                              shared.add(os.path.normpath(os.path.relpath(real,site)))
+                          else:
+                              sim.append((os.path.relpath(fp,root),u))
+          print('outside refs that exist in the build (kept as shared):',len(shared))
+          for f in sorted(shared)[:40]: print('   keep',f)
+          print('outside refs with no file in the build (in-page simulator paths, ignored):',len(sim))
+          for f,u in sim[:40]: print('   sim ',f,'->',u)
+          if not os.path.isfile(os.path.join(site,'index.html')):
+              print('::error::index.html missing from the staged site'); sys.exit(1)
+          print('reference check ok:',len(keep),'lab folder(s),',len(shared),'shared asset(s) kept')
+          removed=0; kept=0
+          for name in sorted(os.listdir(root)):
+              p2=os.path.join(root,name)
+              if not os.path.isdir(p2): continue
+              if name in keep: kept+=1; continue
+              shutil.rmtree(p2); removed+=1
+          print('pruned lab folders:',removed,'kept:',kept)
+          ALWAYS_TOP={'labs','assets','media','vendor','canvaskit','icons','fonts','code_runner'}
+          ALWAYS_FILE={'index.html','sw.js','manifest.json','flutter.js','main.dart.js','version.json','favicon.png','logo.jpg','passkey.js','passcode.js','_headers','flutter_bootstrap.js','flutter_service_worker.js'}
+          keep_top=set(f.split('/')[0] for f in shared) | ALWAYS_TOP
+          for name in sorted(os.listdir(site)):
+              if name in keep_top or name in ALWAYS_FILE: continue
+              p2=os.path.join(site,name)
+              if os.path.isdir(p2): shutil.rmtree(p2)
+              else: os.remove(p2)
+          for top in sorted(keep_top-ALWAYS_TOP-{'labs'}):
+              allowed=set(f for f in shared if f.split('/')[0]==top)
+              for dp,_,fns in os.walk(os.path.join(site,top),topdown=False):
+                  for fn in fns:
+                      full=os.path.normpath(os.path.join(dp,fn))
+                      if os.path.relpath(full,site) not in allowed: os.remove(full)
+                  if not os.listdir(dp): os.rmdir(dp)
+          n=sum(len(f) for _,_,f in os.walk(site))
+          print('staged files after prune:',n)
+          from collections import Counter
+          c=Counter()
+          for dp,_,fns in os.walk(site):
+              rel=os.path.relpath(dp,site)
+              top=rel.split(os.sep)[0] if rel!='.' else '(root)'
+              c[top]+=len(fns)
+          for k,v in c.most_common(15): print('   topdir',k,v)
+          if n==0: print('::error::nothing left to deploy'); sys.exit(1)
+          PY
+      - name: prune stale lesson packs
+        if: inputs.only_labs == ''
+        run: |
+          python3 - <<'PY'
+          import os
+          removed=0
+          for d in ('tahdir_questions','tahdir_sources'):
+              live=f'/tmp/site/assets/assets/{d}/lessons'
+              if not os.path.isdir(live): continue
+              keep=f'build/web/assets/assets/{d}/lessons'
+              for f in os.listdir(live):
+                  if not os.path.exists(os.path.join(keep,f)):
+                      os.remove(os.path.join(live,f)); removed+=1
+          print('pruned stale pack files:',removed)
+          from collections import Counter
+          c=Counter()
+          for dp,_,fns in os.walk('/tmp/site'):
+              rel=os.path.relpath(dp,'/tmp/site')
+              top=rel.split(os.sep)[0] if rel!='.' else '(root)'
+              c[top]+=len(fns)
+          print('staged total:',sum(c.values()))
+          for k,v in c.most_common(15): print('   topdir',k,v)
+          PY
+      - name: guard
+        if: inputs.only_labs == ''
+        run: |
+          python3 - <<'PY'
+          import json,os,sys
+          live=json.load(open('/tmp/live_files.json'))
+          have=set()
+          for dirpath,_,fnames in os.walk('/tmp/site'):
+              for fn in fnames:
+                  have.add(os.path.join(dirpath,fn)[len('/tmp/site'):])
+          import re as _re
+          packre=_re.compile(r'^/assets/assets/tahdir_(questions|sources)/lessons/')
+          missing=[p for p in live if p not in have and not packre.match(p)]
+          dropped=[p for p in live if p not in have and packre.match(p)]
+          print('stale lesson packs dropped:',len(dropped))
+          added=sorted(p for p in have if p not in live)
+          bad=[p for p in have if '${' in p or 'icons/icons/icons' in p]
+          print('live',len(live),'staged',len(have),'missing',len(missing),'added',len(added))
+          print('added:',added[:20])
+          print('bad paths in staging:',len(bad),bad[:5])
+          livebad=[p for p in live if '${' in p or 'icons/icons/icons' in p]
+          print('bad paths already live:',len(livebad))
+          if missing: print('MISSING - abort'); sys.exit(1)
+          if len(bad)>len(livebad): print('NEW BAD PATHS - abort'); sys.exit(1)
+          json.dump(added,open('/tmp/added.json','w'))
+          PY
+          echo "DRY RUN | project=${{ inputs.project }} | bundle=$BUNDLE | version=$(python3 -c "import json;d=json.load(open('/tmp/site/version.json'));print(d['version']+'+'+d['build_number'])")"
+          echo "DRY RUN | files=$(find /tmp/site -type f | wc -l) | size=$(du -sh /tmp/site | cut -f1)"
+      - name: deploy
+        if: ${{ inputs.execute == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@3 pages deploy /tmp/site --project-name ${{ inputs.project }} --branch main --commit-dirty=true
