@@ -38,6 +38,18 @@ jobs:
           print('app_files        %d' % len(app))
           print('media_files      %d' % len(media))
           print('template_paths   %d' % len(tpl))
+          mp4 = [p for p in files if p.lower().endswith('.mp4')]
+          media_labs = [p for p in media if p.startswith('/media/labs/')]
+          mp4_labs = [p for p in mp4 if p.startswith('/media/labs/')]
+          print('mp4_total        %d' % len(mp4))
+          print('mp4_labs         %d' % len(mp4_labs))
+          print('media_labs_files %d' % len(media_labs))
+          withvid = set()
+          for p in mp4_labs:
+              parts = p.split('/')
+              if len(parts) > 4: withvid.add(parts[3])
+          print('LABS_WITH_VIDEO %d' % len(withvid))
+          print('VIDEO_SLUGS ' + ','.join(sorted(withvid)))
           print('deep_icons_paths %d' % len(deep))
           print('media_ict        %d' % len([p for p in media if p.startswith('/media/ict/')]))
           print('sample_labs', labs[:3])
