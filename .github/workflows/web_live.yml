@@ -60,6 +60,40 @@ jobs:
               echo "no $f on this ref - skipping"
             fi
           done
+      - name: extra test suites (non-blocking)
+        run: |
+          set +e
+          FAILED=""
+          for f in \
+            test/exam_draft_model_test.dart \
+            test/game_curriculum_validation_test.dart \
+            test/tahdir_access_test.dart \
+            test/exam_grade_allocate_test.dart \
+            test/exam_scoring_policy_test.dart \
+            test/exp_rank_test.dart \
+            test/news_time_ago_test.dart \
+            test/cloud_sync_decisions_test.dart \
+            test/login_form_error_test.dart \
+            test/role_fail_closed_test.dart ; do
+            if [ -f "$f" ]; then
+              echo "== $f"
+              if flutter test "$f" > "/tmp/$(basename "$f").log" 2>&1; then
+                echo "PASS $f"
+              else
+                FAILED="$FAILED $f"
+                echo "::warning::test failed (non-blocking): $f"
+                tail -20 "/tmp/$(basename "$f").log"
+              fi
+            else
+              echo "no $f on this ref - skipping"
+            fi
+          done
+          if [ -n "$FAILED" ]; then
+            echo "::warning::failed suites:$FAILED"
+          else
+            echo "all extra suites passed"
+          fi
+          exit 0
       - name: Build web
         run: |
           set -o pipefail
